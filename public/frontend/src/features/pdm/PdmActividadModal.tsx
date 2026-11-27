@@ -401,8 +401,10 @@ export default function PdmActividadModal({
 
   useEffect(() => {
     if (!open) return;
+    const enfocarModal = window.setTimeout(() => {
+      modalFormRef.current?.focus({ preventScroll: true });
+    }, 0);
     function onDocumentPaste(e: ClipboardEvent) {
-      if (!modalFormRef.current?.contains(e.target as Node)) return;
       const clip = e.clipboardData;
       if (!clip) return;
       const pareceImagen = Array.from(clip.types).some(
@@ -417,7 +419,10 @@ export default function PdmActividadModal({
       })();
     }
     document.addEventListener("paste", onDocumentPaste, true);
-    return () => document.removeEventListener("paste", onDocumentPaste, true);
+    return () => {
+      window.clearTimeout(enfocarModal);
+      document.removeEventListener("paste", onDocumentPaste, true);
+    };
   }, [open, agregarImagenesEvidencia]);
 
   const tieneEvidenciaValida = Boolean(form.evidencia_url.trim() || totalImagenes > 0);
@@ -466,7 +471,12 @@ export default function PdmActividadModal({
       title={`${titulo} — ${anio}`}
       onClose={onClose}
     >
-      <form ref={modalFormRef} onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
+      <form
+        ref={modalFormRef}
+        tabIndex={-1}
+        onSubmit={(e) => void handleSubmit(e)}
+        className="space-y-5 outline-none focus:outline-none"
+      >
         {formError && <PdmAlert tone="error">{formError}</PdmAlert>}
 
         <PdmAlert tone="info">
