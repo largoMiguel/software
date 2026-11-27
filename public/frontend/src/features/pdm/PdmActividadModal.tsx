@@ -124,16 +124,31 @@ function archivosDesdeHtml(html: string): File[] {
   const out: File[] = [];
 
   const registrarDataUrl = (src: string) => {
-    if (!src.startsWith("data:image/")) return;
-    const huella = `${src.length}:${src.slice(0, 48)}`;
+    const normalizada = src.trim().replace(/^['"]|['"]$/g, "");
+    if (!normalizada.startsWith("data:image/")) return;
+    const parteB64 = normalizada.split(",")[1] || "";
+    const huella = `${parteB64.length}:${parteB64.slice(0, 64)}:${parteB64.slice(-32)}`;
     if (vistas.has(huella)) return;
     vistas.add(huella);
-    const file = archivoDesdeDataUrl(src, out.length);
+    const file = archivoDesdeDataUrl(normalizada, out.length);
     if (file) out.push(file);
   };
 
-  const dataUrlEnHtml = html.match(/data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+/gi) || [];
+  const patron = /data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+/gi;
+  const dataUrlEnHtml = html.match(patron) || [];
   dataUrlEnHtml.forEach((src) => registrarDataUrl(src));
+
+  const vmlSrc = html.match(/(?:src|o:href)\s*=\s*["'](data:image\/[^"']+)["']/gi) || [];
+  vmlSrc.forEach((fragmento) => {
+    const m = fragmento.match(/data:image\/[^"'\s]+/i);
+    if (m) registrarDataUrl(m[0]);
+  });
+
+  const fondos = html.match(/url\s*\(\s*['"]?(data:image\/[^)"']+)['"]?\s*\)/gi) || [];
+  fondos.forEach((fragmento) => {
+    const m = fragmento.match(/data:image\/[^)"'\s]+/i);
+    if (m) registrarDataUrl(m[0]);
+  });
 
   if (!out.length) {
     const doc = new DOMParser().parseFromString(html, "text/html");
@@ -178,42 +193,60 @@ function combinarImagenesPortapapeles(htmlImages: File[], binarios: File[]): Fil
   return elegidos.map((f, index) => nombreArchivoUnico(f, index));
 }
 
-function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
+/** Excel a veces solo deja un PNG horizontal con varias fotos; partir si el aspecto lo indica. */
+async function dividirMontajeOffice(file: File): Promise<File[]> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const ratio = bmp.width / bmp.height;
+    const columnas = Math.round(ratio);
+    if (columnas < 2 || columnas > 4 || Math.abs(ratio - columnas) > 0.22) {
+      bmp.close();
+      return [file];
+    }
+    const anchoCelda = bmp.width / columnas;
+    if (anchoCelda < 72) {
+      bmp.close();
+      return [file];
+    }
+    const partes: File[] = [];
+    for (let i = 0; i < columnas; i++) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(anchoCelda);
+      canvas.height = bmp.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+      ctx.drawImage(
+        bmp,
+        Math.round(i * anchoCelda),
+        0,
+        Math.round(anchoCelda),
+        bmp.height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (blob) partes.push(new File([blob], `excel-${i + 1}.png`, { type: "image/png" }));
+    }
+    bmp.close();
+    return partes.length >= 2 ? partes : [file];
+  } catch {
+    return [file];
+  }
+}
+
+async function archivosDesdePortapapeles(clipboardData: DataTransfer | null): Promise<File[]> {
   if (!clipboardData) return [];
   const html = clipboardData.getData("text/html");
   const htmlImages = html ? archivosDesdeHtml(html) : [];
   const binarios = archivosBinariosDesdeTransfer(clipboardData);
-  return combinarImagenesPortapapeles(htmlImages, binarios);
-}
-
-async function archivosDesdeClipboardApi(): Promise<File[]> {
-  if (!navigator.clipboard?.read) return [];
-  const items = await navigator.clipboard.read();
-  let html = "";
-  const binarios: File[] = [];
-
-  for (const item of items) {
-    const htmlType = item.types.find((t) => t === "text/html" || t.startsWith("text/html;"));
-    if (htmlType) {
-      try {
-        html += await (await item.getType(htmlType)).text();
-      } catch {
-        /* tipo no legible en este navegador */
-      }
-    }
-    for (const type of item.types) {
-      if (!type.startsWith("image/")) continue;
-      try {
-        const blob = await item.getType(type);
-        binarios.push(new File([blob], "portapapeles", { type }));
-      } catch {
-        /* */
-      }
-    }
+  let files = combinarImagenesPortapapeles(htmlImages, binarios);
+  if (files.length === 1 && htmlImages.length < 2) {
+    const partes = await dividirMontajeOffice(files[0]);
+    if (partes.length > 1) files = partes.map((f, index) => nombreArchivoUnico(f, index));
   }
-
-  const htmlImages = html ? archivosDesdeHtml(html) : [];
-  return combinarImagenesPortapapeles(htmlImages, binarios);
+  return files;
 }
 
 const labelClass = "mb-1 block text-xs font-medium text-slate-600";
@@ -286,9 +319,7 @@ export default function PdmActividadModal({
   const [imagenesLocales, setImagenesLocales] = useState<ImagenEvidenciaLocal[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const modalFormRef = useRef<HTMLFormElement>(null);
-  const pasteCaptureRef = useRef<HTMLTextAreaElement>(null);
   const imagenesLocalesRef = useRef<ImagenEvidenciaLocal[]>([]);
-  const [esperandoPegado, setEsperandoPegado] = useState(false);
 
   const metaDisponible = useMemo(() => {
     if (actividadEnEdicion) {
@@ -368,48 +399,22 @@ export default function PdmActividadModal({
     [archivosExistentes, form.archivos_eliminar, slotsDisponibles],
   );
 
-  const handlePasteImagenes = useCallback(
-    (e: React.ClipboardEvent) => {
-      const pasted = archivosDesdePortapapeles(e.clipboardData);
-      if (!pasted.length) return;
-      e.preventDefault();
-      setEsperandoPegado(false);
-      agregarImagenesEvidencia(pasted);
-    },
-    [agregarImagenesEvidencia],
-  );
-
-  const pegarImagenPortapapeles = useCallback(async () => {
-    if (slotsDisponibles <= 0) return;
-    setFormError(null);
-    try {
-      const files = await archivosDesdeClipboardApi();
-      if (files.length) {
-        agregarImagenesEvidencia(files);
-        setEsperandoPegado(false);
-        return;
-      }
-    } catch {
-      /* permiso denegado o API no disponible */
-    }
-    pasteCaptureRef.current?.focus();
-    setEsperandoPegado(true);
-    setFormError(
-      "No se leyó ninguna imagen. Pulse Cmd+V (Mac) o Ctrl+V, o copie de una en una desde Excel/Word.",
-    );
-  }, [agregarImagenesEvidencia, slotsDisponibles]);
-
   useEffect(() => {
     if (!open) return;
-    setEsperandoPegado(false);
     function onDocumentPaste(e: ClipboardEvent) {
-      const pasted = archivosDesdePortapapeles(e.clipboardData);
-      if (!pasted.length) return;
       if (!modalFormRef.current?.contains(e.target as Node)) return;
+      const clip = e.clipboardData;
+      if (!clip) return;
+      const pareceImagen = Array.from(clip.types).some(
+        (t) => t.startsWith("image/") || t === "text/html" || t === "Files",
+      );
+      if (!pareceImagen) return;
       e.preventDefault();
       e.stopPropagation();
-      setEsperandoPegado(false);
-      agregarImagenesEvidencia(pasted);
+      void (async () => {
+        const pasted = await archivosDesdePortapapeles(clip);
+        if (pasted.length) agregarImagenesEvidencia(pasted);
+      })();
     }
     document.addEventListener("paste", onDocumentPaste, true);
     return () => document.removeEventListener("paste", onDocumentPaste, true);
@@ -586,8 +591,8 @@ export default function PdmActividadModal({
         <PdmCard title="Evidencia de cumplimiento *">
           <div className="space-y-4">
             <PdmAlert tone="info">
-              Obligatorio: al menos una URL externa o hasta 4 imágenes. Use el botón de pegar o Cmd+V / Ctrl+V con el
-              modal abierto.
+              Obligatorio: al menos una URL externa o hasta 4 imágenes. Puede pegar con Cmd+V / Ctrl+V con el modal
+              abierto.
             </PdmAlert>
 
             <Field label="URL de evidencia externa">
@@ -612,39 +617,12 @@ export default function PdmActividadModal({
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                disabled={slotsDisponibles <= 0}
-                onClick={() => void pegarImagenPortapapeles()}
-                className={`mt-2 w-full rounded-lg border border-dashed px-3 py-3 text-center text-xs font-medium transition select-none ${
-                  slotsDisponibles > 0
-                    ? "cursor-pointer border-blue-300 bg-blue-50 text-blue-800 hover:border-blue-400 hover:bg-blue-100/80"
-                    : "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500"
-                } ${esperandoPegado ? "ring-2 ring-blue-400" : ""}`}
-              >
-                {slotsDisponibles > 0 ? (
-                  <>
-                    Pegar imagen del portapapeles ({slotsDisponibles} restante
-                    {slotsDisponibles === 1 ? "" : "s"})
-                    {esperandoPegado && (
-                      <span className="mt-1 block text-[11px] font-normal text-blue-700">
-                        Listo: pulse Cmd+V (Mac) o Ctrl+V (Windows)
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  "Límite de 4 imágenes alcanzado."
-                )}
-              </button>
-              <textarea
-                ref={pasteCaptureRef}
-                tabIndex={-1}
-                aria-label="Capturar pegado de imágenes"
-                className="pointer-events-none absolute h-px w-px opacity-0"
-                readOnly
-                value=""
-                onPaste={handlePasteImagenes}
-              />
+              {slotsDisponibles > 0 && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Pegue capturas con Cmd+V o Ctrl+V. Desde Excel/Word, si varias fotos quedan en una sola, el sistema
+                  intentará separarlas automáticamente.
+                </p>
+              )}
             </Field>
 
             {(archivosExistentes.length > 0 || imagenesLocales.length > 0) && (
