@@ -79,6 +79,10 @@ function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
     const file = item.getAsFile();
     if (file) files.push(nombreArchivoPegado(file));
   }
+  if (files.length) return files;
+  for (const file of clipboardData.files) {
+    if (file.type.startsWith("image/")) files.push(nombreArchivoPegado(file));
+  }
   return files;
 }
 
@@ -151,7 +155,9 @@ export default function PdmActividadModal({
   const [archivosExistentes, setArchivosExistentes] = useState<PdmEvidenciaArchivo[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
-  const pasteZoneRef = useRef<HTMLDivElement>(null);
+  const modalFormRef = useRef<HTMLFormElement>(null);
+  const pasteCaptureRef = useRef<HTMLTextAreaElement>(null);
+  const [esperandoPegado, setEsperandoPegado] = useState(false);
 
   const metaDisponible = useMemo(() => {
     if (actividadEnEdicion) {
@@ -227,25 +233,52 @@ export default function PdmActividadModal({
       const pasted = archivosDesdePortapapeles(e.clipboardData);
       if (!pasted.length) return;
       e.preventDefault();
+      setEsperandoPegado(false);
       agregarImagenesEvidencia(pasted);
     },
     [agregarImagenesEvidencia],
   );
 
+  const pegarImagenPortapapeles = useCallback(async () => {
+    if (slotsDisponibles <= 0) return;
+    setFormError(null);
+    try {
+      if (navigator.clipboard?.read) {
+        const items = await navigator.clipboard.read();
+        const files: File[] = [];
+        for (const item of items) {
+          const imageType = item.types.find((t) => t.startsWith("image/"));
+          if (!imageType) continue;
+          const blob = await item.getType(imageType);
+          files.push(nombreArchivoPegado(new File([blob], "portapapeles", { type: imageType })));
+        }
+        if (files.length) {
+          agregarImagenesEvidencia(files);
+          setEsperandoPegado(false);
+          return;
+        }
+      }
+    } catch {
+      // El navegador exige Cmd+V tras enfocar el capturador.
+    }
+    pasteCaptureRef.current?.focus();
+    setEsperandoPegado(true);
+  }, [agregarImagenesEvidencia, slotsDisponibles]);
+
   useEffect(() => {
     if (!open) return;
+    setEsperandoPegado(false);
     function onDocumentPaste(e: ClipboardEvent) {
-      if (!pasteZoneRef.current) return;
-      const target = e.target;
-      if (target instanceof Node && pasteZoneRef.current.contains(target)) return;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
       const pasted = archivosDesdePortapapeles(e.clipboardData);
       if (!pasted.length) return;
+      if (!modalFormRef.current?.contains(e.target as Node)) return;
       e.preventDefault();
+      e.stopPropagation();
+      setEsperandoPegado(false);
       agregarImagenesEvidencia(pasted);
     }
-    document.addEventListener("paste", onDocumentPaste);
-    return () => document.removeEventListener("paste", onDocumentPaste);
+    document.addEventListener("paste", onDocumentPaste, true);
+    return () => document.removeEventListener("paste", onDocumentPaste, true);
   }, [open, agregarImagenesEvidencia]);
 
   const tieneEvidenciaValida = Boolean(form.evidencia_url.trim() || totalImagenes > 0);
@@ -283,7 +316,7 @@ export default function PdmActividadModal({
       title={`${titulo} — ${anio}`}
       onClose={onClose}
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
+      <form ref={modalFormRef} onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
         {formError && <PdmAlert tone="error">{formError}</PdmAlert>}
 
         <PdmAlert tone="info">
@@ -406,15 +439,10 @@ export default function PdmActividadModal({
         </PdmCard>
 
         <PdmCard title="Evidencia de cumplimiento *">
-          <div
-            ref={pasteZoneRef}
-            className="space-y-4"
-            onPaste={handlePasteImagenes}
-            tabIndex={-1}
-          >
+          <div className="space-y-4">
             <PdmAlert tone="info">
-              Obligatorio: al menos una URL externa o hasta 4 imágenes. También puede pegar capturas con Ctrl+V
-              (Cmd+V en Mac) dentro de este bloque o con el modal abierto.
+              Obligatorio: al menos una URL externa o hasta 4 imágenes. Use el botón de pegar o Cmd+V / Ctrl+V con el
+              modal abierto.
             </PdmAlert>
 
             <Field label="URL de evidencia externa">
@@ -439,17 +467,39 @@ export default function PdmActividadModal({
                   e.target.value = "";
                 }}
               />
-              <div
-                className={`mt-2 rounded-lg border border-dashed px-3 py-2 text-center text-xs ${
+              <button
+                type="button"
+                disabled={slotsDisponibles <= 0}
+                onClick={() => void pegarImagenPortapapeles()}
+                className={`mt-2 w-full rounded-lg border border-dashed px-3 py-3 text-center text-xs font-medium transition select-none ${
                   slotsDisponibles > 0
-                    ? "border-blue-200 bg-blue-50/50 text-blue-800"
-                    : "border-slate-200 bg-slate-50 text-slate-500"
-                }`}
+                    ? "cursor-pointer border-blue-300 bg-blue-50 text-blue-800 hover:border-blue-400 hover:bg-blue-100/80"
+                    : "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500"
+                } ${esperandoPegado ? "ring-2 ring-blue-400" : ""}`}
               >
-                {slotsDisponibles > 0
-                  ? `Haga clic aquí y pegue imágenes del portapapeles (${slotsDisponibles} restante${slotsDisponibles === 1 ? "" : "s"})`
-                  : "Límite de 4 imágenes alcanzado."}
-              </div>
+                {slotsDisponibles > 0 ? (
+                  <>
+                    Pegar imagen del portapapeles ({slotsDisponibles} restante
+                    {slotsDisponibles === 1 ? "" : "s"})
+                    {esperandoPegado && (
+                      <span className="mt-1 block text-[11px] font-normal text-blue-700">
+                        Listo: pulse Cmd+V (Mac) o Ctrl+V (Windows)
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  "Límite de 4 imágenes alcanzado."
+                )}
+              </button>
+              <textarea
+                ref={pasteCaptureRef}
+                tabIndex={-1}
+                aria-label="Capturar pegado de imágenes"
+                className="pointer-events-none absolute h-px w-px opacity-0"
+                readOnly
+                value=""
+                onPaste={handlePasteImagenes}
+              />
             </Field>
 
             {(archivosExistentes.length > 0 || form.imagenes_nuevas.length > 0) && (
