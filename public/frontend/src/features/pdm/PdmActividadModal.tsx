@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, ClipboardCheck, Loader2 } from "lucide-react";
 import type { PdmActividad, PdmEvidenciaArchivo } from "@/core/api/pdm";
 import { useAuthenticatedImage } from "@/features/pdm/useAuthenticatedImage";
@@ -56,13 +56,30 @@ const EMPTY_FORM: ActividadFormValues = {
 
 const MAX_IMAGENES_EVIDENCIA = 4;
 const ALLOWED_IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
+const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 function validateEvidenciaImage(file: File): string | null {
   const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
-  if (!ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {
-    return `Tipo no permitido (${ext || "sin extensión"}). Use PNG, JPG, GIF o WEBP.`;
+  if (ALLOWED_IMAGE_EXTENSIONS.includes(ext)) return null;
+  if (ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase())) return null;
+  return `Tipo no permitido (${ext || file.type || "sin extensión"}). Use PNG, JPG, GIF o WEBP.`;
+}
+
+function nombreArchivoPegado(file: File): File {
+  if (file.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(file.name)) return file;
+  const subtype = file.type.split("/")[1]?.toLowerCase().replace("jpeg", "jpg") || "png";
+  return new File([file], `evidencia-pegada-${Date.now()}.${subtype}`, { type: file.type });
+}
+
+function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  const files: File[] = [];
+  for (const item of clipboardData.items) {
+    if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+    const file = item.getAsFile();
+    if (file) files.push(nombreArchivoPegado(file));
   }
-  return null;
+  return files;
 }
 
 const labelClass = "mb-1 block text-xs font-medium text-slate-600";
@@ -134,6 +151,7 @@ export default function PdmActividadModal({
   const [archivosExistentes, setArchivosExistentes] = useState<PdmEvidenciaArchivo[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const pasteZoneRef = useRef<HTMLDivElement>(null);
 
   const metaDisponible = useMemo(() => {
     if (actividadEnEdicion) {
@@ -183,6 +201,52 @@ export default function PdmActividadModal({
   const totalImagenes =
     archivosExistentes.filter((a) => !form.archivos_eliminar.includes(a.id)).length + form.imagenes_nuevas.length;
   const slotsDisponibles = Math.max(0, MAX_IMAGENES_EVIDENCIA - totalImagenes);
+
+  const agregarImagenesEvidencia = useCallback(
+    (selected: File[]) => {
+      if (!selected.length || slotsDisponibles <= 0) return;
+      const invalid = selected.map(validateEvidenciaImage).find(Boolean);
+      if (invalid) {
+        setFormError(invalid);
+        return;
+      }
+      setFormError(null);
+      setForm((p) => {
+        const existentes = archivosExistentes.filter((a) => !p.archivos_eliminar.includes(a.id)).length;
+        const disponibles = Math.max(0, MAX_IMAGENES_EVIDENCIA - existentes - p.imagenes_nuevas.length);
+        const toAdd = selected.slice(0, disponibles);
+        if (!toAdd.length) return p;
+        return { ...p, imagenes_nuevas: [...p.imagenes_nuevas, ...toAdd] };
+      });
+    },
+    [archivosExistentes, slotsDisponibles],
+  );
+
+  const handlePasteImagenes = useCallback(
+    (e: React.ClipboardEvent) => {
+      const pasted = archivosDesdePortapapeles(e.clipboardData);
+      if (!pasted.length) return;
+      e.preventDefault();
+      agregarImagenesEvidencia(pasted);
+    },
+    [agregarImagenesEvidencia],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocumentPaste(e: ClipboardEvent) {
+      if (!pasteZoneRef.current) return;
+      const target = e.target;
+      if (target instanceof Node && pasteZoneRef.current.contains(target)) return;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      const pasted = archivosDesdePortapapeles(e.clipboardData);
+      if (!pasted.length) return;
+      e.preventDefault();
+      agregarImagenesEvidencia(pasted);
+    }
+    document.addEventListener("paste", onDocumentPaste);
+    return () => document.removeEventListener("paste", onDocumentPaste);
+  }, [open, agregarImagenesEvidencia]);
 
   const tieneEvidenciaValida = Boolean(form.evidencia_url.trim() || totalImagenes > 0);
   const canSubmit =
@@ -342,8 +406,16 @@ export default function PdmActividadModal({
         </PdmCard>
 
         <PdmCard title="Evidencia de cumplimiento *">
-          <div className="space-y-4">
-            <PdmAlert tone="info">Obligatorio: al menos una URL externa o hasta 4 imágenes.</PdmAlert>
+          <div
+            ref={pasteZoneRef}
+            className="space-y-4"
+            onPaste={handlePasteImagenes}
+            tabIndex={-1}
+          >
+            <PdmAlert tone="info">
+              Obligatorio: al menos una URL externa o hasta 4 imágenes. También puede pegar capturas con Ctrl+V
+              (Cmd+V en Mac) dentro de este bloque o con el modal abierto.
+            </PdmAlert>
 
             <Field label="URL de evidencia externa">
               <input className={pdmInput}
@@ -363,29 +435,21 @@ export default function PdmActividadModal({
                 className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-blue-700"
                 onChange={(e) => {
                   const selected = Array.from(e.target.files || []);
-                  if (!selected.length) return;
-                  const invalid = selected.map(validateEvidenciaImage).find(Boolean);
-                  if (invalid) {
-                    setFormError(invalid);
-                    e.target.value = "";
-                    return;
-                  }
-                  setFormError(null);
-                  setForm((p) => {
-                    const existentes = archivosExistentes.filter((a) => !p.archivos_eliminar.includes(a.id)).length;
-                    const disponibles = Math.max(0, MAX_IMAGENES_EVIDENCIA - existentes - p.imagenes_nuevas.length);
-                    const toAdd = selected.slice(0, disponibles);
-                    return {
-                      ...p,
-                      imagenes_nuevas: [...p.imagenes_nuevas, ...toAdd],
-                    };
-                  });
+                  agregarImagenesEvidencia(selected);
                   e.target.value = "";
                 }}
               />
-              {slotsDisponibles <= 0 && (
-                <p className="mt-1 text-xs text-amber-700">Límite de 4 imágenes alcanzado.</p>
-              )}
+              <div
+                className={`mt-2 rounded-lg border border-dashed px-3 py-2 text-center text-xs ${
+                  slotsDisponibles > 0
+                    ? "border-blue-200 bg-blue-50/50 text-blue-800"
+                    : "border-slate-200 bg-slate-50 text-slate-500"
+                }`}
+              >
+                {slotsDisponibles > 0
+                  ? `Haga clic aquí y pegue imágenes del portapapeles (${slotsDisponibles} restante${slotsDisponibles === 1 ? "" : "s"})`
+                  : "Límite de 4 imágenes alcanzado."}
+              </div>
             </Field>
 
             {(archivosExistentes.length > 0 || form.imagenes_nuevas.length > 0) && (
