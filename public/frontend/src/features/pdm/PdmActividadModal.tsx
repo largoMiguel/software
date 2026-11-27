@@ -249,6 +249,22 @@ async function archivosDesdePortapapeles(clipboardData: DataTransfer | null): Pr
   return files;
 }
 
+function esCampoTextoEditable(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (!(target instanceof HTMLInputElement)) return false;
+  return !["number", "date", "file", "checkbox", "radio", "button", "submit", "hidden"].includes(target.type);
+}
+
+/** No usar text/html a secas: Word/Excel lo envían también al pegar texto. */
+function portapapelesTieneImagen(clip: DataTransfer): boolean {
+  if (Array.from(clip.files).some((f) => f.type.startsWith("image/"))) return true;
+  for (const item of clip.items) {
+    if (item.kind === "file" && item.type.startsWith("image/")) return true;
+  }
+  const html = clip.getData("text/html");
+  return Boolean(html && /data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(html));
+}
+
 const labelClass = "mb-1 block text-xs font-medium text-slate-600";
 const textareaClass =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20";
@@ -406,11 +422,8 @@ export default function PdmActividadModal({
     }, 0);
     function onDocumentPaste(e: ClipboardEvent) {
       const clip = e.clipboardData;
-      if (!clip) return;
-      const pareceImagen = Array.from(clip.types).some(
-        (t) => t.startsWith("image/") || t === "text/html" || t === "Files",
-      );
-      if (!pareceImagen) return;
+      if (!clip || !portapapelesTieneImagen(clip)) return;
+      if (esCampoTextoEditable(e.target) && clip.getData("text/plain").trim().length > 0) return;
       e.preventDefault();
       e.stopPropagation();
       void (async () => {
