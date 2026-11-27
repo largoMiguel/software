@@ -91,8 +91,61 @@ function revocarPreviews(imagenes: ImagenEvidenciaLocal[]) {
   imagenes.forEach((img) => URL.revokeObjectURL(img.previewUrl));
 }
 
-function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
-  if (!clipboardData) return [];
+function mimeImagenAExtension(mime: string): string {
+  const n = mime.toLowerCase();
+  if (n.includes("jpeg") || n.includes("jpg")) return "jpg";
+  if (n.includes("gif")) return "gif";
+  if (n.includes("webp")) return "webp";
+  return "png";
+}
+
+function archivoDesdeDataUrl(src: string, index: number): File | null {
+  const trimmed = src.trim();
+  const match = trimmed.match(/^data:(image\/[\w.+-]+);base64,([\s\S]+)$/i);
+  if (!match) return null;
+  let mime = match[1].toLowerCase();
+  if (mime === "image/jpg") mime = "image/jpeg";
+  if (!ALLOWED_IMAGE_MIMES.has(mime)) return null;
+  const b64 = match[2].replace(/\s/g, "");
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const ext = mimeImagenAExtension(mime);
+    return new File([bytes], `documento-${index}.${ext}`, { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+/** Excel/Word suelen exponer varias imágenes en HTML y un solo PNG compuesto. */
+function archivosDesdeHtml(html: string): File[] {
+  const vistas = new Set<string>();
+  const out: File[] = [];
+
+  const registrarDataUrl = (src: string) => {
+    if (!src.startsWith("data:image/")) return;
+    const huella = `${src.length}:${src.slice(0, 48)}`;
+    if (vistas.has(huella)) return;
+    vistas.add(huella);
+    const file = archivoDesdeDataUrl(src, out.length);
+    if (file) out.push(file);
+  };
+
+  const dataUrlEnHtml = html.match(/data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+/gi) || [];
+  dataUrlEnHtml.forEach((src) => registrarDataUrl(src));
+
+  if (!out.length) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("img[src]").forEach((img) => {
+      registrarDataUrl(img.getAttribute("src") || "");
+    });
+  }
+
+  return out;
+}
+
+function archivosBinariosDesdeTransfer(clipboardData: DataTransfer): File[] {
   const vistas = new Set<string>();
   const out: File[] = [];
 
@@ -101,20 +154,66 @@ function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
     const key = `${raw.size}:${raw.lastModified}:${raw.name}`;
     if (vistas.has(key)) return;
     vistas.add(key);
-    out.push(nombreArchivoUnico(raw, out.length));
+    out.push(raw);
   };
 
-  const desdeArchivos = Array.from(clipboardData.files).filter((f) => f.type.startsWith("image/"));
-  if (desdeArchivos.length > 0) {
-    desdeArchivos.forEach((f) => registrar(f));
-    return out;
-  }
-
-  for (const item of clipboardData.items) {
-    if (item.kind !== "file") continue;
-    registrar(item.getAsFile());
+  Array.from(clipboardData.files).forEach((f) => registrar(f));
+  if (!out.length) {
+    for (const item of clipboardData.items) {
+      if (item.kind !== "file") continue;
+      registrar(item.getAsFile());
+    }
   }
   return out;
+}
+
+function combinarImagenesPortapapeles(htmlImages: File[], binarios: File[]): File[] {
+  const htmlOk = htmlImages.filter((f) => !validateEvidenciaImage(f));
+  const binOk = binarios.filter((f) => !validateEvidenciaImage(f));
+  let elegidos: File[];
+  if (htmlOk.length >= 2) elegidos = htmlOk;
+  else if (htmlOk.length > binOk.length) elegidos = htmlOk;
+  else if (binOk.length) elegidos = binOk;
+  else elegidos = htmlOk;
+  return elegidos.map((f, index) => nombreArchivoUnico(f, index));
+}
+
+function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  const html = clipboardData.getData("text/html");
+  const htmlImages = html ? archivosDesdeHtml(html) : [];
+  const binarios = archivosBinariosDesdeTransfer(clipboardData);
+  return combinarImagenesPortapapeles(htmlImages, binarios);
+}
+
+async function archivosDesdeClipboardApi(): Promise<File[]> {
+  if (!navigator.clipboard?.read) return [];
+  const items = await navigator.clipboard.read();
+  let html = "";
+  const binarios: File[] = [];
+
+  for (const item of items) {
+    const htmlType = item.types.find((t) => t === "text/html" || t.startsWith("text/html;"));
+    if (htmlType) {
+      try {
+        html += await (await item.getType(htmlType)).text();
+      } catch {
+        /* tipo no legible en este navegador */
+      }
+    }
+    for (const type of item.types) {
+      if (!type.startsWith("image/")) continue;
+      try {
+        const blob = await item.getType(type);
+        binarios.push(new File([blob], "portapapeles", { type }));
+      } catch {
+        /* */
+      }
+    }
+  }
+
+  const htmlImages = html ? archivosDesdeHtml(html) : [];
+  return combinarImagenesPortapapeles(htmlImages, binarios);
 }
 
 const labelClass = "mb-1 block text-xs font-medium text-slate-600";
@@ -284,30 +383,20 @@ export default function PdmActividadModal({
     if (slotsDisponibles <= 0) return;
     setFormError(null);
     try {
-      if (navigator.clipboard?.read) {
-        const items = await navigator.clipboard.read();
-        const files: File[] = [];
-        let clipIndex = 0;
-        for (const item of items) {
-          const imageType = item.types.find((t) => t.startsWith("image/"));
-          if (!imageType) continue;
-          const blob = await item.getType(imageType);
-          files.push(
-            nombreArchivoUnico(new File([blob], `portapapeles-${clipIndex}`, { type: imageType }), clipIndex),
-          );
-          clipIndex += 1;
-        }
-        if (files.length) {
-          agregarImagenesEvidencia(files);
-          setEsperandoPegado(false);
-          return;
-        }
+      const files = await archivosDesdeClipboardApi();
+      if (files.length) {
+        agregarImagenesEvidencia(files);
+        setEsperandoPegado(false);
+        return;
       }
     } catch {
-      // El navegador exige Cmd+V tras enfocar el capturador.
+      /* permiso denegado o API no disponible */
     }
     pasteCaptureRef.current?.focus();
     setEsperandoPegado(true);
+    setFormError(
+      "No se leyó ninguna imagen. Pulse Cmd+V (Mac) o Ctrl+V, o copie de una en una desde Excel/Word.",
+    );
   }, [agregarImagenesEvidencia, slotsDisponibles]);
 
   useEffect(() => {
