@@ -65,25 +65,56 @@ function validateEvidenciaImage(file: File): string | null {
   return `Tipo no permitido (${ext || file.type || "sin extensión"}). Use PNG, JPG, GIF o WEBP.`;
 }
 
-function nombreArchivoPegado(file: File): File {
-  if (file.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(file.name)) return file;
-  const subtype = file.type.split("/")[1]?.toLowerCase().replace("jpeg", "jpg") || "png";
-  return new File([file], `evidencia-pegada-${Date.now()}.${subtype}`, { type: file.type });
+interface ImagenEvidenciaLocal {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
+function extensionImagen(file: File): string {
+  const fromName = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase() : "";
+  if (fromName) return fromName.replace("jpeg", "jpg");
+  const fromType = file.type.split("/")[1]?.toLowerCase().replace("jpeg", "jpg");
+  return fromType || "png";
+}
+
+function nombreArchivoUnico(file: File, index: number): File {
+  const base = file.name?.replace(/\.[^.]+$/, "") || "evidencia";
+  const ext = extensionImagen(file);
+  return new File([file], `${base}-${Date.now()}-${index}.${ext}`, {
+    type: file.type,
+    lastModified: file.lastModified,
+  });
+}
+
+function revocarPreviews(imagenes: ImagenEvidenciaLocal[]) {
+  imagenes.forEach((img) => URL.revokeObjectURL(img.previewUrl));
 }
 
 function archivosDesdePortapapeles(clipboardData: DataTransfer | null): File[] {
   if (!clipboardData) return [];
-  const files: File[] = [];
+  const vistas = new Set<string>();
+  const out: File[] = [];
+
+  const registrar = (raw: File | null) => {
+    if (!raw?.type.startsWith("image/")) return;
+    const key = `${raw.size}:${raw.lastModified}:${raw.name}`;
+    if (vistas.has(key)) return;
+    vistas.add(key);
+    out.push(nombreArchivoUnico(raw, out.length));
+  };
+
+  const desdeArchivos = Array.from(clipboardData.files).filter((f) => f.type.startsWith("image/"));
+  if (desdeArchivos.length > 0) {
+    desdeArchivos.forEach((f) => registrar(f));
+    return out;
+  }
+
   for (const item of clipboardData.items) {
-    if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
-    const file = item.getAsFile();
-    if (file) files.push(nombreArchivoPegado(file));
+    if (item.kind !== "file") continue;
+    registrar(item.getAsFile());
   }
-  if (files.length) return files;
-  for (const file of clipboardData.files) {
-    if (file.type.startsWith("image/")) files.push(nombreArchivoPegado(file));
-  }
-  return files;
+  return out;
 }
 
 const labelClass = "mb-1 block text-xs font-medium text-slate-600";
@@ -153,10 +184,11 @@ export default function PdmActividadModal({
 }: PdmActividadModalProps) {
   const [form, setForm] = useState<ActividadFormValues>(EMPTY_FORM);
   const [archivosExistentes, setArchivosExistentes] = useState<PdmEvidenciaArchivo[]>([]);
-  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [imagenesLocales, setImagenesLocales] = useState<ImagenEvidenciaLocal[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const modalFormRef = useRef<HTMLFormElement>(null);
   const pasteCaptureRef = useRef<HTMLTextAreaElement>(null);
+  const imagenesLocalesRef = useRef<ImagenEvidenciaLocal[]>([]);
   const [esperandoPegado, setEsperandoPegado] = useState(false);
 
   const metaDisponible = useMemo(() => {
@@ -169,6 +201,10 @@ export default function PdmActividadModal({
   useEffect(() => {
     if (!open) return;
     setFormError(null);
+    setImagenesLocales((prev) => {
+      revocarPreviews(prev);
+      return [];
+    });
     if (actividadEnEdicion) {
       setForm({
         nombre: actividadEnEdicion.nombre,
@@ -198,14 +234,12 @@ export default function PdmActividadModal({
     setArchivosExistentes([]);
   }, [open, actividadEnEdicion, anio, esSecretario, secretariaUsuarioId]);
 
-  useEffect(() => {
-    const urls = form.imagenes_nuevas.map((file) => URL.createObjectURL(file));
-    setPreviewUrls(urls);
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
-  }, [form.imagenes_nuevas]);
+  imagenesLocalesRef.current = imagenesLocales;
+
+  useEffect(() => () => revocarPreviews(imagenesLocalesRef.current), []);
 
   const totalImagenes =
-    archivosExistentes.filter((a) => !form.archivos_eliminar.includes(a.id)).length + form.imagenes_nuevas.length;
+    archivosExistentes.filter((a) => !form.archivos_eliminar.includes(a.id)).length + imagenesLocales.length;
   const slotsDisponibles = Math.max(0, MAX_IMAGENES_EVIDENCIA - totalImagenes);
 
   const agregarImagenesEvidencia = useCallback(
@@ -217,15 +251,22 @@ export default function PdmActividadModal({
         return;
       }
       setFormError(null);
-      setForm((p) => {
-        const existentes = archivosExistentes.filter((a) => !p.archivos_eliminar.includes(a.id)).length;
-        const disponibles = Math.max(0, MAX_IMAGENES_EVIDENCIA - existentes - p.imagenes_nuevas.length);
-        const toAdd = selected.slice(0, disponibles);
-        if (!toAdd.length) return p;
-        return { ...p, imagenes_nuevas: [...p.imagenes_nuevas, ...toAdd] };
+      setImagenesLocales((prev) => {
+        const existentes = archivosExistentes.filter((a) => !form.archivos_eliminar.includes(a.id)).length;
+        const disponibles = Math.max(0, MAX_IMAGENES_EVIDENCIA - existentes - prev.length);
+        const toAdd = selected.slice(0, disponibles).map((raw, index) => {
+          const file = nombreArchivoUnico(raw, prev.length + index);
+          return {
+            id: crypto.randomUUID(),
+            file,
+            previewUrl: URL.createObjectURL(file),
+          };
+        });
+        if (!toAdd.length) return prev;
+        return [...prev, ...toAdd];
       });
     },
-    [archivosExistentes, slotsDisponibles],
+    [archivosExistentes, form.archivos_eliminar, slotsDisponibles],
   );
 
   const handlePasteImagenes = useCallback(
@@ -246,11 +287,15 @@ export default function PdmActividadModal({
       if (navigator.clipboard?.read) {
         const items = await navigator.clipboard.read();
         const files: File[] = [];
+        let clipIndex = 0;
         for (const item of items) {
           const imageType = item.types.find((t) => t.startsWith("image/"));
           if (!imageType) continue;
           const blob = await item.getType(imageType);
-          files.push(nombreArchivoPegado(new File([blob], "portapapeles", { type: imageType })));
+          files.push(
+            nombreArchivoUnico(new File([blob], `portapapeles-${clipIndex}`, { type: imageType }), clipIndex),
+          );
+          clipIndex += 1;
         }
         if (files.length) {
           agregarImagenesEvidencia(files);
@@ -303,7 +348,18 @@ export default function PdmActividadModal({
       setFormError("Debe proporcionar al menos una URL de evidencia o cargar imágenes.");
       return;
     }
-    await onSave(form);
+    await onSave({
+      ...form,
+      imagenes_nuevas: imagenesLocales.map((img) => img.file),
+    });
+  }
+
+  function quitarImagenLocal(id: string) {
+    setImagenesLocales((prev) => {
+      const target = prev.find((img) => img.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((img) => img.id !== id);
+    });
   }
 
   const titulo = actividadEnEdicion ? "Editar evidencia de ejecución" : "Nueva evidencia de ejecución";
@@ -502,7 +558,7 @@ export default function PdmActividadModal({
               />
             </Field>
 
-            {(archivosExistentes.length > 0 || form.imagenes_nuevas.length > 0) && (
+            {(archivosExistentes.length > 0 || imagenesLocales.length > 0) && (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {archivosExistentes.map((archivo) => {
                   if (form.archivos_eliminar.includes(archivo.id)) return null;
@@ -528,22 +584,17 @@ export default function PdmActividadModal({
                     </div>
                   );
                 })}
-                {form.imagenes_nuevas.map((file, index) => (
-                  <div key={`${file.name}-${index}`} className="relative overflow-hidden rounded-lg border border-slate-200">
+                {imagenesLocales.map((img, index) => (
+                  <div key={img.id} className="relative overflow-hidden rounded-lg border border-slate-200">
                     <img
-                      src={previewUrls[index]}
+                      src={img.previewUrl}
                       alt={`Nueva evidencia ${index + 1}`}
-                      className="aspect-square w-full object-cover"
+                      className="aspect-square w-full object-contain bg-slate-100"
                     />
                     <button
                       type="button"
                       className="absolute right-1 top-1 rounded bg-red-600 px-1.5 py-0.5 text-xs text-white"
-                      onClick={() =>
-                        setForm((p) => ({
-                          ...p,
-                          imagenes_nuevas: p.imagenes_nuevas.filter((_, i) => i !== index),
-                        }))
-                      }
+                      onClick={() => quitarImagenLocal(img.id)}
                     >
                       Quitar
                     </button>
