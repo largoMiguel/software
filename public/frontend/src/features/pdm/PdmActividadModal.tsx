@@ -150,10 +150,17 @@ function archivosDesdeHtml(html: string): File[] {
     if (m) registrarDataUrl(m[0]);
   });
 
-  if (!out.length) {
+  if (out.length < 2) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     doc.querySelectorAll("img[src]").forEach((img) => {
       registrarDataUrl(img.getAttribute("src") || "");
+    });
+  }
+
+  if (out.length < 2) {
+    html.split(/<img\b/gi).slice(1).forEach((bloque) => {
+      const coincidencias = bloque.match(/data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+/i);
+      if (coincidencias) registrarDataUrl(coincidencias[0]);
     });
   }
 
@@ -166,87 +173,120 @@ function archivosBinariosDesdeTransfer(clipboardData: DataTransfer): File[] {
 
   const registrar = (raw: File | null) => {
     if (!raw?.type.startsWith("image/")) return;
-    const key = `${raw.size}:${raw.lastModified}:${raw.name}`;
+    const key = `${raw.size}:${raw.lastModified}:${raw.name}:${raw.type}`;
     if (vistas.has(key)) return;
     vistas.add(key);
     out.push(raw);
   };
 
-  Array.from(clipboardData.files).forEach((f) => registrar(f));
-  if (!out.length) {
-    for (const item of clipboardData.items) {
-      if (item.kind !== "file") continue;
-      registrar(item.getAsFile());
-    }
+  for (const item of clipboardData.items) {
+    if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+    registrar(item.getAsFile());
   }
+  Array.from(clipboardData.files).forEach((f) => registrar(f));
   return out;
 }
 
-function combinarImagenesPortapapeles(htmlImages: File[], binarios: File[]): File[] {
-  const htmlOk = htmlImages.filter((f) => !validateEvidenciaImage(f));
-  const binOk = binarios.filter((f) => !validateEvidenciaImage(f));
-  let elegidos: File[];
-  if (htmlOk.length >= 2) elegidos = htmlOk;
-  else if (htmlOk.length > binOk.length) elegidos = htmlOk;
-  else if (binOk.length) elegidos = binOk;
-  else elegidos = htmlOk;
-  return elegidos.map((f, index) => nombreArchivoUnico(f, index));
+function imagenesValidas(files: File[]): File[] {
+  return files.filter((f) => !validateEvidenciaImage(f));
 }
 
-/** Excel a veces solo deja un PNG horizontal con varias fotos; partir si el aspecto lo indica. */
+async function recortarFranja(
+  bmp: ImageBitmap,
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+  nombre: string,
+): Promise<File | null> {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(ancho));
+  canvas.height = Math.max(1, Math.round(alto));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(bmp, x, y, ancho, alto, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) return null;
+  return new File([blob], nombre, { type: "image/png" });
+}
+
+/** Office/Excel suelen pegar varias fotos en un solo PNG horizontal o vertical. */
 async function dividirMontajeOffice(file: File): Promise<File[]> {
   try {
     const bmp = await createImageBitmap(file);
-    const ratio = bmp.width / bmp.height;
-    const columnas = Math.round(ratio);
-    if (columnas < 2 || columnas > 4 || Math.abs(ratio - columnas) > 0.22) {
+    const { width: w, height: h } = bmp;
+    if (w < 140 || h < 48) {
       bmp.close();
       return [file];
     }
-    const anchoCelda = bmp.width / columnas;
-    if (anchoCelda < 72) {
-      bmp.close();
-      return [file];
-    }
+
+    const ratio = w / h;
     const partes: File[] = [];
-    for (let i = 0; i < columnas; i++) {
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(anchoCelda);
-      canvas.height = bmp.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) continue;
-      ctx.drawImage(
-        bmp,
-        Math.round(i * anchoCelda),
-        0,
-        Math.round(anchoCelda),
-        bmp.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (blob) partes.push(new File([blob], `excel-${i + 1}.png`, { type: "image/png" }));
+
+    if (ratio >= 1.42) {
+      let columnas = Math.min(4, Math.max(2, Math.round(ratio)));
+      if (Math.abs(ratio - columnas) > 0.42) {
+        columnas = ratio >= 1.85 ? 2 : columnas;
+      }
+      const anchoCelda = w / columnas;
+      if (anchoCelda >= 64) {
+        for (let i = 0; i < columnas; i++) {
+          const trozo = await recortarFranja(bmp, i * anchoCelda, 0, anchoCelda, h, `montaje-h-${i + 1}.png`);
+          if (trozo) partes.push(trozo);
+        }
+      }
+    } else if (ratio <= 0.72) {
+      let filas = Math.min(4, Math.max(2, Math.round(1 / ratio)));
+      const altoCelda = h / filas;
+      if (altoCelda >= 48) {
+        for (let i = 0; i < filas; i++) {
+          const trozo = await recortarFranja(bmp, 0, i * altoCelda, w, altoCelda, `montaje-v-${i + 1}.png`);
+          if (trozo) partes.push(trozo);
+        }
+      }
     }
+
     bmp.close();
-    return partes.length >= 2 ? partes : [file];
+    if (partes.length >= 2) return partes;
+    return [file];
   } catch {
     return [file];
   }
 }
 
+async function separarMontajesSiHaceFalta(files: File[]): Promise<File[]> {
+  if (files.length !== 1) return files;
+  const partes = await dividirMontajeOffice(files[0]);
+  if (partes.length <= 1) return files;
+  return partes.map((f, index) => nombreArchivoUnico(f, index));
+}
+
 async function archivosDesdePortapapeles(clipboardData: DataTransfer | null): Promise<File[]> {
   if (!clipboardData) return [];
   const html = clipboardData.getData("text/html");
-  const htmlImages = html ? archivosDesdeHtml(html) : [];
-  const binarios = archivosBinariosDesdeTransfer(clipboardData);
-  let files = combinarImagenesPortapapeles(htmlImages, binarios);
-  if (files.length === 1 && htmlImages.length < 2) {
-    const partes = await dividirMontajeOffice(files[0]);
-    if (partes.length > 1) files = partes.map((f, index) => nombreArchivoUnico(f, index));
+  const htmlImages = imagenesValidas(html ? archivosDesdeHtml(html) : []);
+  const binarios = imagenesValidas(archivosBinariosDesdeTransfer(clipboardData));
+
+  let files: File[];
+  if (htmlImages.length >= 2) {
+    files = htmlImages.map((f, index) => nombreArchivoUnico(f, index));
+  } else if (binarios.length >= 2) {
+    files = binarios.map((f, index) => nombreArchivoUnico(f, index));
+  } else if (htmlImages.length === 1 && binarios.length === 0) {
+    files = [nombreArchivoUnico(htmlImages[0], 0)];
+  } else if (binarios.length === 1 && htmlImages.length === 0) {
+    files = [nombreArchivoUnico(binarios[0], 0)];
+  } else if (htmlImages.length === 1 && binarios.length === 1) {
+    // Preferir HTML (suele ser mejor calidad) salvo que el binario sea claramente distinto en tamaño
+    const html = htmlImages[0];
+    const bin = binarios[0];
+    const preferirBin = bin.size > html.size * 1.25;
+    files = [nombreArchivoUnico(preferirBin ? bin : html, 0)];
+  } else {
+    files = [];
   }
-  return files;
+
+  return separarMontajesSiHaceFalta(files);
 }
 
 function esCampoTextoEditable(target: EventTarget | null): boolean {
