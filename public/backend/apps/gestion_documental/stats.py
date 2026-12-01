@@ -51,14 +51,9 @@ def compute_stats(entity: Entity) -> dict:
     ccd_vigente = instrumentos.filter(tipo="ccd", estado=EstadoInstrumento.VIGENTE).exists()
     pgd_vigente = instrumentos.filter(tipo="pgd", estado=EstadoInstrumento.VIGENTE).exists()
 
-    hoy = timezone.localdate()
-    retencion_vencida = 0
-    for exp in expedientes.filter(etapa=EtapaExpediente.GESTION).select_related("serie"):
-        if not exp.fecha_extrema_final or not exp.serie:
-            continue
-        limite = exp.fecha_extrema_final + timedelta(days=exp.serie.retencion_gestion_anios * 365)
-        if limite <= hoy:
-            retencion_vencida += 1
+    from .services import candidatos_retencion
+
+    retencion_vencida = len(candidatos_retencion(expedientes))
 
     procesos = []
     for p in PROCESOS_PGD:

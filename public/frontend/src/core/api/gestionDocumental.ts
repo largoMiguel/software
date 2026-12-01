@@ -40,6 +40,14 @@ export interface InstrumentoArchivistico {
   archivo_url: string | null;
   size: number;
   fecha_convalidacion: string | null;
+  acta_comite?: string;
+  fecha_aprobacion_comite?: string | null;
+  fecha_inscripcion_rusd?: string | null;
+  fecha_publicacion?: string | null;
+  version_anterior?: number | null;
+  vigente_desde?: string | null;
+  vigente_hasta?: string | null;
+  notas?: string;
   updated_at: string;
 }
 
@@ -103,8 +111,103 @@ export interface ExpedienteDetail extends ExpedienteListItem {
   unidad: number | null;
   responsable: number | null;
   notas: string;
+  fecha_apertura?: string | null;
+  fecha_cierre?: string | null;
+  fecha_elegibilidad_transferencia?: string | null;
+  fecha_elegibilidad_disposicion?: string | null;
+  pendiente_clasificacion?: boolean;
+  ubicacion?: string;
+  caja?: string;
+  carpeta?: string;
+  metadatos?: Record<string, unknown>;
+  retencion_gestion_anios?: number | null;
+  retencion_central_anios?: number | null;
+  disposicion_final_snapshot?: string;
+  trd_instrumento?: number | null;
   documentos: DocumentoExpediente[];
+  comunicaciones?: {
+    id: number;
+    numero_radicado: string;
+    sentido: string;
+    asunto: string;
+    estado: string;
+    pqrs_id: number | null;
+  }[];
   created_at: string;
+}
+
+export interface IndiceElectronico {
+  id: number;
+  version: number;
+  es_definitivo: boolean;
+  items: {
+    id: number;
+    orden: number;
+    nombre: string;
+    tipo_documental: string;
+    fecha_documento: string | null;
+    formato: string;
+    tamano: number;
+    sha256: string;
+    referencia: string;
+  }[];
+  hash_indice: string;
+  generado_at: string;
+  firmado: boolean;
+  firma_referencia: string;
+  nombre_firmado: string;
+  fecha_firma: string | null;
+}
+
+export interface UnidadAdministrativa {
+  id: number;
+  codigo: string;
+  nombre: string;
+  secretaria: number | null;
+  secretaria_nombre: string;
+  parent: number | null;
+  tipo_nivel: string;
+  is_active: boolean;
+}
+
+export interface Disposicion {
+  id: number;
+  disposicion_final: string;
+  disposicion_label: string;
+  acta: string;
+  notas: string;
+  estado: string;
+  codigo_rusd: string;
+  fecha_publicacion_inicio: string | null;
+  fecha_publicacion_fin: string | null;
+  observaciones_ciudadanas: { fecha: string; autor: string; texto: string; resuelta: boolean; respuesta?: string }[];
+  conceptos_tecnicos: { fecha: string; entidad: string; texto: string }[];
+  suspendida_motivo: string;
+  fecha_aprobacion_comite: string | null;
+  acta_comite: string;
+  evidencias: { tipo: string; nombre: string; fecha: string }[];
+  created_at: string;
+}
+
+export interface PlanTransferencia {
+  id: number;
+  anio: number;
+  notas: string;
+  expedientes_count: number;
+}
+
+export interface CandidatoRetencion {
+  id: number;
+  codigo: string;
+  titulo: string;
+  etapa: string;
+  fecha_cierre: string;
+  fecha_elegibilidad_transferencia: string;
+  fecha_elegibilidad_disposicion: string;
+  retencion_gestion_anios: number;
+  retencion_central_anios: number;
+  disposicion_final: string;
+  accion_sugerida: string;
 }
 
 export interface FuidRegistro {
@@ -135,6 +238,9 @@ export interface Transferencia {
   estado: string;
   estado_label: string;
   acta: string;
+  nombre_acta?: string;
+  entregado_por?: string;
+  recibido_por?: string;
   expedientes_count: number;
   ejecutada_at: string | null;
   notas: string;
@@ -174,6 +280,17 @@ export const gestionDocumentalApi = {
         .post<InstrumentoArchivistico>(`/gestion-documental/instrumentos/${id}/archivo/`, fd)
         .then((r) => r.data);
     },
+    nuevaVersion: (id: number) =>
+      api
+        .post<InstrumentoArchivistico>(`/gestion-documental/instrumentos/${id}/nueva-version/`)
+        .then((r) => r.data),
+  },
+
+  unidades: {
+    list: () =>
+      api
+        .get<Paginated<UnidadAdministrativa> | UnidadAdministrativa[]>("/gestion-documental/unidades/?page_size=200")
+        .then((r) => (Array.isArray(r.data) ? r.data : r.data.results)),
   },
 
   series: {
@@ -210,6 +327,71 @@ export const gestionDocumentalApi = {
     },
     cerrar: (id: number) =>
       api.post<ExpedienteDetail>(`/gestion-documental/expedientes/${id}/cerrar/`).then((r) => r.data),
+    validarCierre: (id: number) =>
+      api
+        .get<{ puede_cerrar: boolean; errores: string[] }>(`/gestion-documental/expedientes/${id}/validar-cierre/`)
+        .then((r) => r.data),
+    indice: (id: number) =>
+      api.get<IndiceElectronico[]>(`/gestion-documental/expedientes/${id}/indice/`).then((r) => r.data),
+    firmarIndice: (id: number, file: File, firma_referencia: string) => {
+      const fd = new FormData();
+      fd.append("archivo", file);
+      fd.append("firma_referencia", firma_referencia);
+      return api
+        .post<ExpedienteDetail>(`/gestion-documental/expedientes/${id}/firmar-indice/`, fd)
+        .then((r) => r.data);
+    },
+    verificarIntegridad: (id: number) =>
+      api
+        .get<{
+          integro: boolean;
+          indice_coincide: boolean;
+          documentos: { id: number; nombre: string; ok: boolean }[];
+        }>(`/gestion-documental/expedientes/${id}/verificar-integridad/`)
+        .then((r) => r.data),
+  },
+
+  candidatos: () =>
+    api
+      .get<{ candidatos: CandidatoRetencion[]; total: number }>("/gestion-documental/export/candidatos-disposicion/")
+      .then((r) => r.data),
+
+  disposiciones: {
+    list: () =>
+      api
+        .get<Paginated<Disposicion> | Disposicion[]>("/gestion-documental/disposiciones/")
+        .then((r) => (Array.isArray(r.data) ? r.data : r.data.results)),
+    create: (data: { disposicion_final: string; acta?: string; notas?: string; expediente_ids: number[] }) =>
+      api.post<Disposicion>("/gestion-documental/disposiciones/", data).then((r) => r.data),
+    publicar: (id: number, body: { codigo_rusd?: string; fecha_inicio?: string }) =>
+      api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/publicar/`, body).then((r) => r.data),
+    inventario: (id: number, file: File) => {
+      const fd = new FormData();
+      fd.append("archivo", file);
+      return api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/inventario/`, fd).then((r) => r.data);
+    },
+    observacion: (id: number, body: { autor?: string; texto?: string; resolver?: number; respuesta?: string }) =>
+      api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/observaciones/`, body).then((r) => r.data),
+    concepto: (id: number, body: { entidad: string; texto: string }) =>
+      api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/conceptos/`, body).then((r) => r.data),
+    suspender: (id: number, motivo: string) =>
+      api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/suspender/`, { motivo }).then((r) => r.data),
+    aprobarComite: (id: number, body: { acta: string; fecha?: string }) =>
+      api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/aprobar-comite/`, body).then((r) => r.data),
+    actaFirmada: (id: number, file: File) => {
+      const fd = new FormData();
+      fd.append("archivo", file);
+      return api.post<Disposicion>(`/gestion-documental/disposiciones/${id}/acta-firmada/`, fd).then((r) => r.data);
+    },
+  },
+
+  planTransferencias: {
+    list: () =>
+      api
+        .get<Paginated<PlanTransferencia> | PlanTransferencia[]>("/gestion-documental/plan-transferencias/")
+        .then((r) => (Array.isArray(r.data) ? r.data : r.data.results)),
+    create: (data: { anio: number; notas?: string; expediente_ids: number[] }) =>
+      api.post<PlanTransferencia>("/gestion-documental/plan-transferencias/", data).then((r) => r.data),
   },
 
   fuid: {
@@ -222,8 +404,23 @@ export const gestionDocumentalApi = {
   transferencias: {
     list: (params: Record<string, string | number | undefined> = {}) =>
       api.get<Paginated<Transferencia>>(`/gestion-documental/transferencias/${qs(params)}`).then((r) => r.data),
-    create: (data: { tipo: string; acta?: string; notas?: string; expediente_ids?: number[] }) =>
-      api.post<Transferencia>("/gestion-documental/transferencias/", data).then((r) => r.data),
+    create: (data: {
+      tipo: string;
+      acta?: string;
+      notas?: string;
+      entregado_por?: string;
+      recibido_por?: string;
+      expediente_ids?: number[];
+    }) => api.post<Transferencia>("/gestion-documental/transferencias/", data).then((r) => r.data),
+    validar: (id: number) =>
+      api
+        .get<{ puede_ejecutar: boolean; errores: string[] }>(`/gestion-documental/transferencias/${id}/validar/`)
+        .then((r) => r.data),
+    subirActa: (id: number, file: File) => {
+      const fd = new FormData();
+      fd.append("archivo", file);
+      return api.post<Transferencia>(`/gestion-documental/transferencias/${id}/acta/`, fd).then((r) => r.data);
+    },
     ejecutar: (id: number) =>
       api.post<Transferencia>(`/gestion-documental/transferencias/${id}/ejecutar/`).then((r) => r.data),
   },

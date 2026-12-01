@@ -8,6 +8,7 @@ import {
   ArrowRightLeft,
   BarChart3,
   Archive,
+  Trash2,
 } from "lucide-react";
 import { GdHeaderActionsProvider, useGdHeaderActions } from "./GdHeaderActionsContext";
 
@@ -16,8 +17,12 @@ const tabs = [
   { to: "/gestion-documental/instrumentos", end: false, label: "Instrumentos", icon: FileStack },
   { to: "/gestion-documental/clasificacion", end: false, label: "Clasificación", icon: FolderTree },
   { to: "/gestion-documental/expedientes", end: false, label: "Expedientes", icon: FolderOpen },
+  { to: "/gestion-documental/archivo/gestion", end: false, label: "Archivo de gestión", icon: Archive },
+  { to: "/gestion-documental/archivo/central", end: false, label: "Archivo central", icon: Archive },
+  { to: "/gestion-documental/archivo/historico", end: false, label: "Archivo histórico", icon: Archive },
   { to: "/gestion-documental/inventario", end: false, label: "Inventario FUID", icon: ClipboardList },
   { to: "/gestion-documental/transferencias", end: false, label: "Transferencias", icon: ArrowRightLeft },
+  { to: "/gestion-documental/disposicion", end: false, label: "Disposición final", icon: Trash2 },
   { to: "/gestion-documental/informes", end: false, label: "Informes", icon: BarChart3 },
 ];
 

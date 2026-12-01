@@ -10,6 +10,7 @@ export const TIPO_SOLICITUD_LABEL: Record<TipoSolicitud, string> = {
   felicitacion: "Felicitación",
   solicitud_informacion: "Solicitud de información",
   copia: "Copia de documentos",
+  consulta: "Consulta",
   otro: "Otro",
 };
 

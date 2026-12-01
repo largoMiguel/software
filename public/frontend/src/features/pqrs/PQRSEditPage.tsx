@@ -65,6 +65,7 @@ const TIPOS = (Object.keys(TIPO_SOLICITUD_LABEL) as TipoSolicitud[])
       felicitacion: Smile,
       solicitud_informacion: Info,
       copia: Copy,
+      consulta: Info,
       otro: AlertCircle,
     }[value],
   }));
@@ -254,12 +255,13 @@ function EditPQRSForm({ pqrs, onClose, onSaved }: Props) {
     setArchivos((prev) => prev.filter((_, idx) => idx !== i));
   }
   async function removeExistente(id: number) {
-    if (!confirm("¿Eliminar este archivo adjunto?")) return;
+    const motivo = window.prompt("El adjunto no se elimina: se retira con trazabilidad. Indique el motivo:")?.trim();
+    if (!motivo) return;
     try {
-      await pqrsApi.removeArchivo(pqrs.id, id);
+      await pqrsApi.removeArchivo(pqrs.id, id, motivo);
       setArchivosExistentes((prev) => prev.filter((a) => a.id !== id));
     } catch (e) {
-      setSubmitError("No se pudo eliminar el archivo.");
+      setSubmitError("No se pudo retirar el archivo.");
     }
   }
   function formatSize(bytes: number) {

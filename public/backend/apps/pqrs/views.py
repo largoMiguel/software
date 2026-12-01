@@ -5,7 +5,7 @@ import logging
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -183,6 +183,41 @@ def _maybe_mark_en_proceso(pqrs: PQRS, user) -> None:
         pqrs.save(update_fields=["estado", "updated_at"])
 
 
+def _registrar_respuesta_historial(pqrs, texto, archivo_path, user, tipo=None) -> None:
+    """Agrega la respuesta al historial (múltiples/complementarias) y refleja el radicado."""
+    from .models import PQRSRespuesta, TipoRespuestaPQRS
+    from .services.radicacion import log_actuacion, sincronizar_respuesta
+
+    previas = pqrs.respuestas.count()
+    if tipo not in {t.value for t in TipoRespuestaPQRS}:
+        tipo = TipoRespuestaPQRS.COMPLEMENTARIA if previas else TipoRespuestaPQRS.DEFINITIVA
+    pqrs.respuestas.filter(vigente=True).update(vigente=False)
+    PQRSRespuesta.objects.create(
+        pqrs=pqrs,
+        tipo=tipo,
+        texto=texto or "",
+        archivo_respuesta=archivo_path or pqrs.archivo_respuesta or "",
+        fecha_respuesta=pqrs.fecha_respuesta or timezone.now(),
+        registrada_por=user,
+    )
+    sincronizar_respuesta(pqrs, user, texto)
+    log_actuacion(pqrs, user, f"respuesta_{tipo}")
+
+
+def _asegurar_respuesta_en_historial(pqrs, user) -> None:
+    """Garantiza que la respuesta vigente exista en el historial antes de limpiar campos."""
+    from .models import PQRSRespuesta
+
+    if (pqrs.respuesta or pqrs.archivo_respuesta) and not pqrs.respuestas.exists():
+        PQRSRespuesta.objects.create(
+            pqrs=pqrs,
+            texto=pqrs.respuesta or "",
+            archivo_respuesta=pqrs.archivo_respuesta or "",
+            fecha_respuesta=pqrs.fecha_respuesta or timezone.now(),
+            registrada_por=user,
+        )
+
+
 class PQRSViewSet(viewsets.ModelViewSet):
     """
     - admin: todas las PQRS de su entidad.
@@ -242,7 +277,7 @@ class PQRSViewSet(viewsets.ModelViewSet):
             "assigned_users",
         )
         if self.action == "list":
-            qs = qs.annotate(archivos_count=Count("archivos"))
+            qs = qs.annotate(archivos_count=Count("archivos", filter=Q(archivos__retirado=False)))
         elif self.action in {
             "retrieve",
             "responder",
@@ -256,6 +291,7 @@ class PQRSViewSet(viewsets.ModelViewSet):
         }:
             qs = qs.prefetch_related(
                 "archivos",
+                "respuestas",
                 "correos",
                 "auditoria",
                 "auditoria__secretaria_anterior",
@@ -327,16 +363,34 @@ class PQRSViewSet(viewsets.ModelViewSet):
 
         _ensure_pqrs_enabled(entity)
 
+        from .services.radicacion import radicar_pqrs_central
+
         with transaction.atomic():
-            numero = PQRS.generar_radicado(entity.id)
             tipo = str(serializer.validated_data.get("tipo_solicitud", "otro"))
             dias = DIAS_RESPUESTA_LEY1755.get(tipo, 15)
             fecha_solicitud_base = serializer.validated_data.get("fecha_solicitud") or timezone.now()
             fecha_venc = sumar_dias_habiles(fecha_solicitud_base, dias)
+            vd = serializer.validated_data
+            corr = radicar_pqrs_central(
+                entity,
+                user=user,
+                tipo=tipo,
+                canal_llegada=str(vd.get("canal_llegada", "presencial")),
+                asunto=vd.get("asunto", ""),
+                descripcion=vd.get("descripcion", ""),
+                dias=dias,
+                nombre=vd.get("nombre_ciudadano"),
+                email=vd.get("email_ciudadano"),
+                direccion=vd.get("direccion_ciudadano"),
+                cedula=vd.get("cedula_ciudadano"),
+                fecha_base=fecha_solicitud_base,
+            )
+            numero = corr.numero_radicado
             pqrs = serializer.save(
                 entity=entity,
                 created_by=user,
                 numero_radicado=numero,
+                correspondencia=corr,
                 estado=EstadoPQRS.RECIBIDA,
                 dias_respuesta=dias,
                 fecha_vencimiento=fecha_venc,
@@ -388,9 +442,12 @@ class PQRSViewSet(viewsets.ModelViewSet):
             attach_archivos_from_uploads(instance, files, user)
 
     def destroy(self, request, *args, **kwargs):
+        # Una PQRS radicada es un documento oficial: no se elimina (Acuerdo 001/2024).
         if not _can_manage_pqrs(request.user):
-            raise PermissionDenied("Solo admin puede eliminar PQRS.")
-        return super().destroy(request, *args, **kwargs)
+            raise PermissionDenied("Solo admin puede gestionar PQRS.")
+        raise ValidationError(
+            {"detail": "Las PQRS radicadas no se eliminan. Cierre la solicitud o anule el radicado en Correspondencia."}
+        )
 
     # ── Asignar / reasignar a una secretaria ──────────────────────────
     @action(detail=True, methods=["post"], url_path="asignar")
@@ -528,16 +585,20 @@ class PQRSViewSet(viewsets.ModelViewSet):
             if not usuario_delegado_en_pqrs(user, pqrs):
                 raise PermissionDenied("No tienes esta PQRS delegada.")
 
-        if pqrs.estado == EstadoPQRS.RESPONDIDA:
-            raise ValidationError({"detail": "Esta PQRS ya fue respondida."})
-        estados_permitidos = (EstadoPQRS.ASIGNADA, EstadoPQRS.EN_PROCESO)
-        if "admin" in roles:
-            estados_permitidos = (EstadoPQRS.RECIBIDA, EstadoPQRS.ASIGNADA, EstadoPQRS.EN_PROCESO)
-        if pqrs.estado not in estados_permitidos:
-            raise ValidationError({"detail": "Solo se puede responder una PQRS asignada."})
-
         ser = ResponderSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        complementaria = ser.validated_data.get("tipo") == "complementaria"
+        if complementaria:
+            if pqrs.estado not in (EstadoPQRS.RESPONDIDA, EstadoPQRS.CERRADA):
+                raise ValidationError({"detail": "Solo se complementa una PQRS ya respondida."})
+        else:
+            if pqrs.estado == EstadoPQRS.RESPONDIDA:
+                raise ValidationError({"detail": "Esta PQRS ya fue respondida (use respuesta complementaria)."})
+            estados_permitidos = (EstadoPQRS.ASIGNADA, EstadoPQRS.EN_PROCESO)
+            if "admin" in roles:
+                estados_permitidos = (EstadoPQRS.RECIBIDA, EstadoPQRS.ASIGNADA, EstadoPQRS.EN_PROCESO)
+            if pqrs.estado not in estados_permitidos:
+                raise ValidationError({"detail": "Solo se puede responder una PQRS asignada."})
 
         # Soporte archivo via multipart
         archivo = request.FILES.get("archivo_respuesta")
@@ -549,8 +610,6 @@ class PQRSViewSet(viewsets.ModelViewSet):
             from apps.common.storage_cleanup import delete_pqrs_storage_key
             from apps.common.storages import pqrs_storage_for_paths
 
-            if pqrs.archivo_respuesta:
-                delete_pqrs_storage_key(pqrs.archivo_respuesta)
             from .storage_paths import pqrs_respuesta_path
 
             ext = (archivo.name.rsplit(".", 1)[-1] if "." in archivo.name else "bin")[:8]
@@ -654,6 +713,13 @@ class PQRSViewSet(viewsets.ModelViewSet):
                 )
 
         pqrs.refresh_from_db()
+        _registrar_respuesta_historial(
+            pqrs,
+            ser.validated_data["respuesta"],
+            archivo_path,
+            user,
+            ser.validated_data.get("tipo") or None,
+        )
         return Response(PQRSSerializer(pqrs, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="reenviar-correo")
@@ -724,6 +790,9 @@ class PQRSViewSet(viewsets.ModelViewSet):
         pqrs.estado = EstadoPQRS.CERRADA
         pqrs.fecha_cierre = timezone.now()
         pqrs.save(update_fields=["estado", "fecha_cierre", "updated_at"])
+        from .services.radicacion import log_actuacion
+
+        log_actuacion(pqrs, request.user, "cierre")
         return Response(PQRSSerializer(pqrs).data)
 
     # ── Reabrir PQRS respondida (admin) ────────────────────────────────────
@@ -735,25 +804,30 @@ class PQRSViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Solo admin puede reabrir PQRS.")
         if pqrs.estado != EstadoPQRS.RESPONDIDA:
             raise ValidationError({"estado": "Solo se puede reabrir una PQRS respondida."})
+        justificacion = (request.data.get("justificacion") or "").strip()
+        if len(justificacion) < 10:
+            raise ValidationError(
+                {"justificacion": "Indique la justificación de la reapertura (mín. 10 caracteres)."}
+            )
         nuevo_estado = (
             EstadoPQRS.ASIGNADA
             if pqrs.assigned_secretarias.exists()
             else EstadoPQRS.RECIBIDA
         )
         with transaction.atomic():
+            # Preserva la respuesta anterior en el historial ANTES de limpiar los campos de trabajo.
+            _asegurar_respuesta_en_historial(pqrs, user)
+            pqrs.respuestas.filter(vigente=True).update(vigente=False, reemplazada_por_reapertura=True)
             AsignacionAuditoria.objects.create(
                 pqrs=pqrs,
                 usuario_nuevo=user,
                 accion="reapertura",
-                justificacion="PQRS reabierta por administrador.",
+                justificacion=justificacion,
             )
             pqrs.estado = nuevo_estado
             pqrs.fecha_respuesta = None
             pqrs.respuesta = None
-            if pqrs.archivo_respuesta:
-                from apps.common.storage_cleanup import delete_pqrs_storage_key
-
-                delete_pqrs_storage_key(pqrs.archivo_respuesta)
+            # El archivo de respuesta NO se borra: queda referenciado por PQRSRespuesta.
             pqrs.archivo_respuesta = None
             pqrs.email_enviado = False
             pqrs.email_error = ""
@@ -768,6 +842,10 @@ class PQRSViewSet(viewsets.ModelViewSet):
                     "updated_at",
                 ]
             )
+            from .services.radicacion import log_actuacion, sincronizar_estado
+
+            log_actuacion(pqrs, user, "reapertura", {"justificacion": justificacion})
+            sincronizar_estado(pqrs, user, "en_tramite", justificacion)
         return Response(PQRSSerializer(pqrs, context={"request": request}).data)
 
     # ─── Adjuntos ──────────────────────────────────────────────────────
@@ -796,13 +874,28 @@ class PQRSViewSet(viewsets.ModelViewSet):
         pqrs = self.get_object()
         if not _can_manage_pqrs(request.user):
             raise PermissionDenied("Solo admin puede eliminar adjuntos.")
+        motivo = (request.data.get("motivo") or request.query_params.get("motivo") or "").strip()
+        if len(motivo) < 5:
+            raise ValidationError({"motivo": "Indique el motivo del retiro del adjunto."})
         try:
-            arch = pqrs.archivos.get(pk=archivo_id)
+            arch = pqrs.archivos.get(pk=archivo_id, retirado=False)
         except PQRSArchivo.DoesNotExist:
             raise ValidationError({"archivo_id": "No existe."})
-        if arch.archivo:
-            arch.archivo.delete(save=False)
-        arch.delete()
+        # El archivo permanece en almacenamiento; solo se oculta con trazabilidad.
+        arch.retirado = True
+        arch.retirado_motivo = motivo
+        arch.retirado_por = request.user
+        arch.retirado_at = timezone.now()
+        arch.save(update_fields=["retirado", "retirado_motivo", "retirado_por", "retirado_at"])
+        AsignacionAuditoria.objects.create(
+            pqrs=pqrs,
+            usuario_nuevo=request.user,
+            accion="adjunto_retirado",
+            justificacion=f"{arch.nombre_original or arch.archivo.name}: {motivo}"[:500],
+        )
+        from .services.radicacion import log_actuacion
+
+        log_actuacion(pqrs, request.user, "adjunto_retirado", {"archivo_id": arch.id, "motivo": motivo})
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     # ─── Creación automática via IA (OpenAI) ───────────────────────────

@@ -10,7 +10,9 @@ from .models import (
     DocumentoExpediente,
     Expediente,
     FuidRegistro,
+    IndiceElectronico,
     InstrumentoArchivistico,
+    PlanTransferenciaAnual,
     SerieDocumental,
     Transferencia,
     UnidadAdministrativa,
@@ -39,6 +41,14 @@ class InstrumentoListSerializer(serializers.ModelSerializer):
             "archivo_url",
             "size",
             "fecha_convalidacion",
+            "acta_comite",
+            "fecha_aprobacion_comite",
+            "fecha_inscripcion_rusd",
+            "fecha_publicacion",
+            "version_anterior",
+            "vigente_desde",
+            "vigente_hasta",
+            "notas",
             "updated_at",
         )
 
@@ -59,6 +69,8 @@ class InstrumentoWriteSerializer(serializers.ModelSerializer):
             "fecha_aprobacion_comite",
             "fecha_convalidacion",
             "codigo_rusd",
+            "fecha_inscripcion_rusd",
+            "fecha_publicacion",
             "notas",
         )
 
@@ -68,7 +80,17 @@ class UnidadAdministrativaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UnidadAdministrativa
-        fields = ("id", "codigo", "nombre", "secretaria", "secretaria_nombre", "is_active", "created_at")
+        fields = (
+            "id",
+            "codigo",
+            "nombre",
+            "secretaria",
+            "secretaria_nombre",
+            "parent",
+            "tipo_nivel",
+            "is_active",
+            "created_at",
+        )
         read_only_fields = ("created_at",)
 
 
@@ -94,6 +116,8 @@ class SerieListSerializer(serializers.ModelSerializer):
             "disposicion_final",
             "disposicion_label",
             "procedimiento",
+            "tecnica_reproduccion",
+            "revisar_disposicion",
             "instrumento",
             "is_active",
         )
@@ -113,6 +137,7 @@ class SerieWriteSerializer(serializers.ModelSerializer):
             "retencion_central_anios",
             "disposicion_final",
             "procedimiento",
+            "tecnica_reproduccion",
             "instrumento",
             "is_active",
         )
@@ -136,12 +161,17 @@ class DocumentoExpedienteSerializer(serializers.ModelSerializer):
             "folio_inicio",
             "folio_fin",
             "fecha_documento",
+            "orden",
+            "storage_origen",
+            "origen_tipo",
+            "origen_id",
+            "soporte_fisico",
             "uploaded_by_nombre",
             "created_at",
         )
 
     def get_archivo_url(self, obj) -> str | None:
-        return archivo_url(obj.b2_key, obj.nombre)
+        return archivo_url(obj.b2_key, obj.nombre, obj.storage_origen)
 
 
 class ExpedienteListSerializer(serializers.ModelSerializer):
@@ -172,7 +202,29 @@ class ExpedienteListSerializer(serializers.ModelSerializer):
             "fecha_extrema_final",
             "folios",
             "documentos_count",
+            "fecha_apertura",
+            "fecha_cierre",
+            "fecha_elegibilidad_transferencia",
+            "fecha_elegibilidad_disposicion",
+            "pendiente_clasificacion",
             "updated_at",
+        )
+
+
+class IndiceElectronicoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = IndiceElectronico
+        fields = (
+            "id",
+            "version",
+            "es_definitivo",
+            "items",
+            "hash_indice",
+            "generado_at",
+            "firmado",
+            "firma_referencia",
+            "nombre_firmado",
+            "fecha_firma",
         )
 
 
@@ -185,9 +237,33 @@ class ExpedienteDetailSerializer(ExpedienteListSerializer):
             "unidad",
             "responsable",
             "notas",
+            "ubicacion",
+            "caja",
+            "carpeta",
+            "metadatos",
+            "retencion_gestion_anios",
+            "retencion_central_anios",
+            "disposicion_final_snapshot",
+            "trd_instrumento",
             "documentos",
+            "comunicaciones",
             "created_at",
         )
+
+    comunicaciones = serializers.SerializerMethodField()
+
+    def get_comunicaciones(self, obj):
+        return [
+            {
+                "id": c.id,
+                "numero_radicado": c.numero_radicado,
+                "sentido": c.sentido,
+                "asunto": c.asunto,
+                "estado": c.estado,
+                "pqrs_id": getattr(getattr(c, "pqrs", None), "id", None),
+            }
+            for c in obj.comunicaciones.all()
+        ]
 
 
 class ExpedienteWriteSerializer(serializers.ModelSerializer):
@@ -205,6 +281,10 @@ class ExpedienteWriteSerializer(serializers.ModelSerializer):
             "fecha_extrema_final",
             "folios",
             "notas",
+            "ubicacion",
+            "caja",
+            "carpeta",
+            "metadatos",
         )
 
     def validate_serie(self, value):
@@ -263,6 +343,9 @@ class TransferenciaListSerializer(serializers.ModelSerializer):
             "estado",
             "estado_label",
             "acta",
+            "nombre_acta",
+            "entregado_por",
+            "recibido_por",
             "expedientes_count",
             "ejecutada_at",
             "notas",
@@ -280,7 +363,7 @@ class TransferenciaWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Transferencia
-        fields = ("tipo", "acta", "notas", "expediente_ids")
+        fields = ("tipo", "acta", "notas", "entregado_por", "recibido_por", "expediente_ids")
 
 
 class DisposicionSerializer(serializers.ModelSerializer):
@@ -300,6 +383,41 @@ class DisposicionSerializer(serializers.ModelSerializer):
             "disposicion_label",
             "acta",
             "notas",
+            "estado",
+            "codigo_rusd",
+            "fecha_publicacion_inicio",
+            "fecha_publicacion_fin",
+            "observaciones_ciudadanas",
+            "conceptos_tecnicos",
+            "suspendida_motivo",
+            "fecha_aprobacion_comite",
+            "acta_comite",
+            "evidencias",
             "expediente_ids",
             "created_at",
         )
+        read_only_fields = (
+            "estado",
+            "fecha_publicacion_inicio",
+            "fecha_publicacion_fin",
+            "observaciones_ciudadanas",
+            "conceptos_tecnicos",
+            "suspendida_motivo",
+            "fecha_aprobacion_comite",
+            "acta_comite",
+            "evidencias",
+        )
+
+
+class PlanTransferenciaSerializer(serializers.ModelSerializer):
+    expediente_ids = serializers.ListField(
+        child=serializers.IntegerField(), write_only=True, required=False, default=list
+    )
+    expedientes_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PlanTransferenciaAnual
+        fields = ("id", "anio", "notas", "expedientes_count", "expediente_ids", "created_at")
+
+    def get_expedientes_count(self, obj) -> int:
+        return obj.expedientes.count()

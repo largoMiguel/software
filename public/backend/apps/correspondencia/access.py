@@ -38,20 +38,32 @@ def ensure_correspondencia_access(user, entity: Entity) -> None:
         raise PermissionDenied("Solo administradores, secretarios y contratistas pueden operar correspondencia.")
 
 
+def _visible_q(user) -> Q:
+    """Radicados que el usuario puede ver (ventanilla, dependencia, apoyo, delegación)."""
+    q = Q(assigned_to_id=user.id) | Q(distribuciones__funcionario_id=user.id) | Q(created_by_id=user.id)
+    if _is_secretario(user) and user.secretaria_id:
+        q |= (
+            Q(secretaria_id=user.secretaria_id)
+            | Q(dependencias_apoyo=user.secretaria_id)
+            | Q(unidad_emisora__secretaria_id=user.secretaria_id)
+        )
+    return q
+
+
 def correspondencia_queryset(user, entity: Entity) -> QuerySet[Correspondencia]:
     qs = (
         Correspondencia.objects.filter(entity=entity)
-        .select_related("secretaria", "assigned_to", "created_by")
+        .select_related("secretaria", "assigned_to", "created_by", "expediente")
         .order_by("-fecha_radicacion", "-id")
     )
     if _is_admin(user):
         return qs
     if _is_secretario(user):
         if not user.secretaria_id:
-            return qs.none()
-        return qs.filter(Q(secretaria_id=user.secretaria_id) | Q(assigned_to_id=user.id))
+            return qs.filter(Q(created_by_id=user.id) | Q(assigned_to_id=user.id)).distinct()
+        return qs.filter(_visible_q(user)).distinct()
     if _is_contratista(user):
-        return qs.filter(assigned_to_id=user.id)
+        return qs.filter(Q(assigned_to_id=user.id) | Q(distribuciones__funcionario_id=user.id)).distinct()
     return qs.none()
 
 
@@ -62,8 +74,4 @@ def user_can_access_correspondencia(user, obj: Correspondencia) -> bool:
         return False
     if _is_admin(user):
         return True
-    if _is_secretario(user):
-        return obj.secretaria_id == user.secretaria_id or obj.assigned_to_id == user.id
-    if _is_contratista(user):
-        return obj.assigned_to_id == user.id
-    return False
+    return correspondencia_queryset(user, obj.entity).filter(pk=obj.pk).exists()

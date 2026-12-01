@@ -15,16 +15,16 @@ const TIPOS = [
   { value: "fuid", label: "FUID" },
   { value: "sic", label: "SIC" },
   { value: "diagnostico", label: "Diagnóstico" },
+  { value: "banco_terminologico", label: "Banco terminológico" },
+  { value: "modelo_requisitos", label: "Modelo de requisitos (documentos electrónicos)" },
+  { value: "plan_conservacion", label: "Plan de Conservación Documental" },
+  { value: "plan_preservacion_digital", label: "Plan de Preservación Digital a Largo Plazo" },
 ];
 
-const ESTADOS = [
-  "borrador",
-  "aprobado_comite",
-  "presentado_consejo",
-  "convalidado",
-  "inscrito_rusd",
-  "vigente",
-];
+const FLUJO_RUSD = ["borrador", "aprobado_comite", "presentado_consejo", "convalidado", "inscrito_rusd", "vigente"];
+const FLUJO_SIMPLE = ["borrador", "aprobado_comite", "vigente"];
+const flujoDe = (tipo: string) => (tipo === "trd" || tipo === "tvd" ? FLUJO_RUSD : FLUJO_SIMPLE);
+
 
 export default function GdInstrumentosPage() {
   const { setHeaderActions } = useGdHeaderActions();
@@ -34,11 +34,12 @@ export default function GdInstrumentosPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ tipo: "trd", vigencia: new Date().getFullYear(), titulo: "", estado: "borrador" });
   const [saving, setSaving] = useState(false);
+  const [filtro, setFiltro] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
     gestionDocumentalApi.instrumentos
-      .list({ page: 1, page_size: 50 })
+      .list({ page: 1, page_size: 100 })
       .then((r) => setItems(r.results))
       .catch((err) => setError(formatApiError(err)))
       .finally(() => setLoading(false));
@@ -69,6 +70,42 @@ export default function GdInstrumentosPage() {
       setError(formatApiError(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function avanzar(i: InstrumentoArchivistico) {
+    const flujo = flujoDe(i.tipo);
+    const next = flujo[flujo.indexOf(i.estado) + 1];
+    if (!next) return;
+    const payload: Record<string, string> = { estado: next };
+    if (next === "aprobado_comite") {
+      const acta = window.prompt("Acta del Comité Institucional de Gestión y Desempeño / Comité Interno de Archivo:")?.trim();
+      if (!acta) return;
+      payload.acta_comite = acta;
+      payload.fecha_aprobacion_comite = new Date().toISOString().slice(0, 10);
+    }
+    if (next === "convalidado") payload.fecha_convalidacion = new Date().toISOString().slice(0, 10);
+    if (next === "inscrito_rusd") {
+      const rusd = window.prompt("Código de inscripción en el RUSD:")?.trim();
+      if (!rusd) return;
+      payload.codigo_rusd = rusd;
+      payload.fecha_inscripcion_rusd = new Date().toISOString().slice(0, 10);
+    }
+    try {
+      await gestionDocumentalApi.instrumentos.update(i.id, payload as Partial<InstrumentoArchivistico>);
+      load();
+    } catch (err) {
+      setError(formatApiError(err));
+    }
+  }
+
+  async function nuevaVersion(id: number) {
+    if (!confirm("Se creará una nueva versión en borrador (se conserva la anterior). ¿Continuar?")) return;
+    try {
+      await gestionDocumentalApi.instrumentos.nuevaVersion(id);
+      load();
+    } catch (err) {
+      setError(formatApiError(err));
     }
   }
 
@@ -116,11 +153,7 @@ export default function GdInstrumentosPage() {
             <label className="block text-sm">
               <span className="mb-1 block text-slate-600">Estado</span>
               <select className={inputClass} value={form.estado} onChange={(e) => setForm({ ...form, estado: e.target.value })}>
-                {ESTADOS.map((s) => (
-                  <option key={s} value={s}>
-                    {s.replace(/_/g, " ")}
-                  </option>
-                ))}
+                <option value="borrador">borrador</option>
               </select>
             </label>
             <div className="flex items-end sm:col-span-2">
@@ -132,23 +165,39 @@ export default function GdInstrumentosPage() {
         </GdCard>
       )}
 
+      <div className="flex flex-wrap gap-2">
+        {[{ value: "", label: "Todos" }, ...TIPOS.slice(0, 3)].map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            onClick={() => setFiltro(t.value)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${filtro === t.value ? "border-[#3eafd4] bg-[#3eafd4]/10 text-[#0e7490]" : "border-slate-200 text-slate-600"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       <GdCard title="Instrumentos cargados">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
                 <th className="py-2 pr-4">Tipo</th>
-                <th className="py-2 pr-4">Vigencia</th>
+                <th className="py-2 pr-4">Vigencia / versión</th>
                 <th className="py-2 pr-4">Estado</th>
                 <th className="py-2 pr-4">Archivo</th>
                 <th className="py-2">Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((i) => (
+              {items.filter((i) => !filtro || i.tipo === filtro).map((i) => (
                 <tr key={i.id} className="border-b border-slate-100">
                   <td className="py-3 pr-4 font-medium">{i.tipo_label}</td>
-                  <td className="py-3 pr-4">{i.vigencia}</td>
+                  <td className="py-3 pr-4">
+                    {i.vigencia} · v{i.version}
+                    {i.codigo_rusd && <div className="text-xs text-slate-500">RUSD {i.codigo_rusd}</div>}
+                  </td>
                   <td className="py-3 pr-4">
                     <GdBadge tone={i.estado === "vigente" ? "success" : "default"}>{i.estado_label}</GdBadge>
                   </td>
@@ -165,7 +214,17 @@ export default function GdInstrumentosPage() {
                       <span className="text-slate-400">Sin archivo</span>
                     )}
                   </td>
-                  <td className="py-3">
+                  <td className="flex flex-wrap gap-2 py-3">
+                    {i.estado !== "vigente" && i.estado !== "reemplazado" && (
+                      <button type="button" className={btnPrimary} onClick={() => void avanzar(i)}>
+                        Avanzar estado
+                      </button>
+                    )}
+                    {i.estado !== "borrador" && (
+                      <button type="button" className={btnSecondary} onClick={() => void nuevaVersion(i.id)}>
+                        Nueva versión
+                      </button>
+                    )}
                     <label className={`${btnSecondary} cursor-pointer gap-1`}>
                       <Upload className="h-4 w-4" />
                       Subir

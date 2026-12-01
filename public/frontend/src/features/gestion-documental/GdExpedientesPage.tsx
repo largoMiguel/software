@@ -5,7 +5,13 @@ import { formatApiError } from "@/core/api/errors";
 import { useGdHeaderActions } from "./GdHeaderActionsContext";
 import { GdBadge, GdCard, GdLoading, btnPrimary, inputClass } from "./components/GdUi";
 
-export default function GdExpedientesPage() {
+const ETAPA_TITULO: Record<string, string> = {
+  gestion: "Archivo de gestión",
+  central: "Archivo central",
+  historico: "Archivo histórico",
+};
+
+export default function GdExpedientesPage({ etapa }: { etapa?: "gestion" | "central" | "historico" }) {
   const { setHeaderActions } = useGdHeaderActions();
   const [items, setItems] = useState<ExpedienteListItem[]>([]);
   const [series, setSeries] = useState<SerieDocumental[]>([]);
@@ -17,7 +23,7 @@ export default function GdExpedientesPage() {
   const load = useCallback(() => {
     setLoading(true);
     Promise.all([
-      gestionDocumentalApi.expedientes.list({ page: 1, page_size: 50 }),
+      gestionDocumentalApi.expedientes.list({ page: 1, page_size: 50, etapa }),
       gestionDocumentalApi.series.list({ page: 1, page_size: 200 }),
     ])
       .then(([exp, ser]) => {
@@ -27,7 +33,7 @@ export default function GdExpedientesPage() {
       })
       .catch((err) => setError(formatApiError(err)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [etapa]);
 
   useEffect(() => {
     load();
@@ -98,7 +104,7 @@ export default function GdExpedientesPage() {
         </GdCard>
       )}
 
-      <GdCard title="Expedientes">
+      <GdCard title={etapa ? ETAPA_TITULO[etapa] : "Expedientes"}>
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
@@ -123,7 +129,7 @@ export default function GdExpedientesPage() {
                   <td className="py-2 pr-4 text-xs">{e.serie_codigo}</td>
                   <td className="py-2 pr-4">{e.etapa_label}</td>
                   <td className="py-2 pr-4">
-                    <GdBadge tone={e.estado === "abierto" ? "default" : "success"}>{e.estado_label}</GdBadge>
+                    <GdBadge tone={e.estado === "cerrado" ? "success" : e.estado === "pendiente_cierre" ? "warning" : "default"}>{e.estado_label}</GdBadge>
                   </td>
                   <td className="py-2">{e.documentos_count}</td>
                 </tr>

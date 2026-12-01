@@ -131,6 +131,7 @@ const TIPOS = (Object.keys(TIPO_SOLICITUD_LABEL) as TipoSolicitud[]).map((value)
     felicitacion: Smile,
     solicitud_informacion: Info,
     copia: Copy,
+    consulta: Info,
     otro: AlertCircle,
   }[value],
 }));

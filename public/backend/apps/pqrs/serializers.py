@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.common.file_delivery import signed_pdm_url, signed_pqrs_url
 from apps.entities.models import Secretaria
 
-from .models import PQRS, AsignacionAuditoria, InformePQRS, PQRSArchivo, PQRSCorreo
+from .models import PQRS, AsignacionAuditoria, InformePQRS, PQRSArchivo, PQRSCorreo, PQRSRespuesta
 from .services.email import parse_email_list
 
 
@@ -13,7 +13,18 @@ class PQRSArchivoSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PQRSArchivo
-        fields = ("id", "nombre", "nombre_original", "content_type", "size", "url", "created_at")
+        fields = (
+            "id",
+            "nombre",
+            "nombre_original",
+            "content_type",
+            "size",
+            "url",
+            "created_at",
+            "retirado",
+            "retirado_motivo",
+            "retirado_at",
+        )
         read_only_fields = fields
 
     def get_url(self, obj):
@@ -106,6 +117,42 @@ class UsuarioAsignadoSerializer(serializers.Serializer):
     full_name = serializers.CharField(allow_blank=True)
 
 
+class PQRSRespuestaSerializer(serializers.ModelSerializer):
+    tipo_label = serializers.CharField(source="get_tipo_display", read_only=True)
+    archivo_url = serializers.SerializerMethodField()
+    registrada_por_nombre = serializers.CharField(
+        source="registrada_por.full_name", read_only=True, default=None
+    )
+    salida_radicado = serializers.CharField(
+        source="correspondencia_salida.numero_radicado", read_only=True, default=None
+    )
+
+    class Meta:
+        model = PQRSRespuesta
+        fields = (
+            "id",
+            "tipo",
+            "tipo_label",
+            "texto",
+            "archivo_url",
+            "fecha_respuesta",
+            "vigente",
+            "reemplazada_por_reapertura",
+            "salida_radicado",
+            "registrada_por_nombre",
+        )
+        read_only_fields = fields
+
+    def get_archivo_url(self, obj):
+        if not obj.archivo_respuesta:
+            return None
+        from django.conf import settings
+
+        if settings.USE_B2_STORAGE and settings.FILE_DELIVERY_SIGNING_KEY:
+            return signed_pqrs_url(obj.archivo_respuesta, filename=obj.archivo_respuesta.rsplit("/", 1)[-1])
+        return None
+
+
 class PQRSSerializer(serializers.ModelSerializer):
     assigned_to_nombre = serializers.CharField(
         source="assigned_to.nombre", read_only=True, default=None
@@ -117,6 +164,23 @@ class PQRSSerializer(serializers.ModelSerializer):
     is_anonima = serializers.SerializerMethodField()
     archivo_respuesta_url = serializers.SerializerMethodField()
     archivos = PQRSArchivoSerializer(many=True, read_only=True)
+    respuestas = PQRSRespuestaSerializer(many=True, read_only=True)
+    correspondencia_id = serializers.IntegerField(read_only=True)
+    expediente_id = serializers.SerializerMethodField()
+    expediente_codigo = serializers.SerializerMethodField()
+    correspondencia_estado = serializers.SerializerMethodField()
+
+    def get_expediente_id(self, obj):
+        c = obj.correspondencia
+        return c.expediente_id if c else None
+
+    def get_expediente_codigo(self, obj):
+        c = obj.correspondencia
+        return c.expediente.codigo if c and c.expediente_id else None
+
+    def get_correspondencia_estado(self, obj):
+        c = obj.correspondencia
+        return c.estado if c else None
 
     class Meta:
         model = PQRS
@@ -161,6 +225,12 @@ class PQRSSerializer(serializers.ModelSerializer):
             "is_anonima",
             "archivo_respuesta_url",
             "archivos",
+            "respuestas",
+            "radicado_historico",
+            "correspondencia_id",
+            "expediente_id",
+            "expediente_codigo",
+            "correspondencia_estado",
         )
         read_only_fields = (
             "numero_radicado",
@@ -187,6 +257,12 @@ class PQRSSerializer(serializers.ModelSerializer):
             "is_anonima",
             "archivo_respuesta_url",
             "archivos",
+            "respuestas",
+            "radicado_historico",
+            "correspondencia_id",
+            "expediente_id",
+            "expediente_codigo",
+            "correspondencia_estado",
         )
 
     def get_assigned_secretarias(self, obj) -> list[dict]:
@@ -364,6 +440,9 @@ class RechazarAsignacionSerializer(serializers.Serializer):
 
 class ResponderSerializer(serializers.Serializer):
     respuesta = serializers.CharField()
+    tipo = serializers.ChoiceField(
+        choices=["parcial", "definitiva", "complementaria"], required=False
+    )
     enviar_email = serializers.BooleanField(required=False, default=False)
     email_destino = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 

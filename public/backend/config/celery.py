@@ -15,6 +15,10 @@ app.conf.beat_schedule = {
         "task": "apps.ai.tasks.compute_all_sla_risk_scores",
         "schedule": crontab(hour=6, minute=0),
     },
+    "alertar-vencimientos-correspondencia": {
+        "task": "apps.correspondencia.tasks.alertar_vencimientos_correspondencia",
+        "schedule": crontab(hour=6, minute=15),
+    },
     "detect-pdm-anomalies": {
         "task": "apps.ai.tasks.detect_all_pdm_anomalies",
         "schedule": crontab(hour=6, minute=30),

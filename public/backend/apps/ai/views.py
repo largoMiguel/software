@@ -461,7 +461,15 @@ class PQRSStatusLookupView(APIView):
         if not entity:
             raise ValidationError({"detail": "Entidad no encontrada."})
 
-        pqrs = PQRS.objects.filter(entity=entity, numero_radicado=numero).first()
+        # Radicado oficial (Correspondencia) o identificador histórico (PQRS-…)
+        from django.db.models import Q
+
+        pqrs = PQRS.objects.filter(
+            Q(numero_radicado__iexact=numero)
+            | Q(radicado_historico__iexact=numero)
+            | Q(correspondencia__numero_radicado__iexact=numero),
+            entity=entity,
+        ).first()
         if not pqrs:
             return Response({"found": False})
 
@@ -474,5 +482,6 @@ class PQRSStatusLookupView(APIView):
             "fecha_solicitud": pqrs.fecha_solicitud,
             "fecha_vencimiento": pqrs.fecha_vencimiento,
             "fecha_respuesta": pqrs.fecha_respuesta,
-            "tiene_respuesta": bool(pqrs.respuesta),
+            "tiene_respuesta": bool(pqrs.respuesta) or pqrs.respuestas.exists(),
+            "radicado_historico": pqrs.radicado_historico or None,
         })

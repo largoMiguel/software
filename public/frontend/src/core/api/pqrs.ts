@@ -17,6 +17,7 @@ export type TipoSolicitud =
   | "felicitacion"
   | "solicitud_informacion"
   | "copia"
+  | "consulta"
   | "otro";
 
 export interface AuditoriaItem {
@@ -117,6 +118,25 @@ export interface PQRS {
   updated_at?: string;
   auditoria?: AuditoriaItem[];
   archivos?: PQRSArchivoItem[];
+  respuestas?: PQRSRespuestaItem[];
+  radicado_historico?: string;
+  correspondencia_id?: number | null;
+  correspondencia_estado?: string | null;
+  expediente_id?: number | null;
+  expediente_codigo?: string | null;
+}
+
+export interface PQRSRespuestaItem {
+  id: number;
+  tipo: string;
+  tipo_label: string;
+  texto: string;
+  archivo_url: string | null;
+  fecha_respuesta: string;
+  vigente: boolean;
+  reemplazada_por_reapertura: boolean;
+  salida_radicado: string | null;
+  registrada_por_nombre: string | null;
 }
 
 export interface PQRSArchivoItem {
@@ -127,6 +147,9 @@ export interface PQRSArchivoItem {
   size: number;
   url: string | null;
   created_at: string;
+  retirado?: boolean;
+  retirado_motivo?: string;
+  retirado_at?: string | null;
 }
 
 export const MAX_ARCHIVOS_PQRS = 4;
@@ -353,9 +376,9 @@ export const pqrsApi = {
       })
       .then((r) => r.data);
   },
-  removeArchivo: (id: number, archivoId: number) =>
-    api.delete(`/pqrs/${id}/archivos/${archivoId}/`),
-  remove: (id: number) => api.delete(`/pqrs/${id}/`),
+  /** El adjunto no se borra: se retira con motivo y queda en el historial. */
+  removeArchivo: (id: number, archivoId: number, motivo: string) =>
+    api.delete(`/pqrs/${id}/archivos/${archivoId}/`, { data: { motivo } }),
   asignar: (id: number, secretaria_ids: number[], justificacion?: string) =>
     api
       .post<PQRS>(`/pqrs/${id}/asignar/`, { secretaria_ids, justificacion })
@@ -397,7 +420,8 @@ export const pqrsApi = {
       .then((r) => r.data);
   },
   cerrar: (id: number) => api.post<PQRS>(`/pqrs/${id}/cerrar/`).then((r) => r.data),
-  reabrir: (id: number) => api.post<PQRS>(`/pqrs/${id}/reabrir/`).then((r) => r.data),
+  reabrir: (id: number, justificacion: string) =>
+    api.post<PQRS>(`/pqrs/${id}/reabrir/`, { justificacion }).then((r) => r.data),
   reenviarCorreo: (
     id: number,
     opts?: { correoId?: number; emailDestino?: string },

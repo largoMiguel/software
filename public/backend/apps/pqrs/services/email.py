@@ -180,7 +180,7 @@ def _build_zeptomail_attachment(*, name: str, content: bytes, mime_type: str = "
 
 def _adjuntos_radicacion(pqrs: PQRS) -> list[dict[str, str]]:
     attachments: list[dict[str, str]] = []
-    for arch in pqrs.archivos.all():
+    for arch in pqrs.archivos.filter(retirado=False):
         if not arch.archivo:
             continue
         try:

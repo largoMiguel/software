@@ -1,5 +1,5 @@
 import {
-  ChevronLeft, ChevronRight, Plus, FileText, Trash2,
+  ChevronLeft, ChevronRight, Plus, FileText,
   AlertTriangle, SlidersHorizontal, Users, ListFilter, Tag, RotateCcw, Info, BellRing, Clock, Mail,
 } from "lucide-react";
 import { useEffect, useMemo } from "react";
@@ -7,7 +7,6 @@ import { useNavigate, useLocation, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { usePqrsHeaderActions } from "./PqrsHeaderActionsContext";
 import {
-  pqrsApi,
   type PQRS,
   type EstadoPQRS,
   type TipoSolicitud,
@@ -17,7 +16,7 @@ import {
 import { secretariasApi } from "@/core/api/entities";
 import { usersApi } from "@/core/api/users";
 import { formatFechaCO } from "@/core/datetime";
-import { usePqrsList, usePqrsStats, useInvalidatePqrs } from "@/core/api/hooks/usePqrs";
+import { usePqrsList, usePqrsStats } from "@/core/api/hooks/usePqrs";
 import { formatApiError } from "@/core/api/errors";
 import { useAuthStore, canAccess, PERM } from "@/core/auth/store";
 import PqrsAIInsights from "@/components/ai/PqrsAIInsights";
@@ -58,16 +57,11 @@ export default function PQRSListPage() {
     canAccess(user, { roles: ["secretario"], permissions: [PERM.PQRS_VIEW] }) && !canAdmin;
   const navigate = useNavigate();
   const location = useLocation();
-  const invalidatePqrs = useInvalidatePqrs();
   const { setHeaderActions } = usePqrsHeaderActions();
 
   const canCreate = canAccess(user, {
     roles: ["admin", "secretario", "ciudadano"],
     permissions: [PERM.PQRS_ADD],
-  });
-  const canDelete = canAccess(user, {
-    roles: ["admin"],
-    permissions: [PERM.PQRS_DELETE],
   });
   const canVerCorreoAlerta = canAccess(user, {
     roles: ["admin", "secretario"],
@@ -198,16 +192,6 @@ export default function PQRSListPage() {
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   });
-
-  async function handleDelete(p: PQRS) {
-    if (!confirm(`¿Eliminar la PQRS ${p.numero_radicado}?`)) return;
-    try {
-      await pqrsApi.remove(p.id);
-      invalidatePqrs();
-    } catch (e) {
-      alert(formatApiError(e, "No se pudo eliminar."));
-    }
-  }
 
   const loadError = isError ? formatApiError(error, "No se pudieron cargar las PQRS.") : null;
 
@@ -437,19 +421,6 @@ export default function PQRSListPage() {
                   {isSecretario && <span>{nombresContratistas(p)}</span>}
                   <span className={t.cls}>{t.text}</span>
                 </div>
-                {canDelete && (
-                  <div className="flex justify-end gap-1">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete(p);
-                      }}
-                      className="rounded p-1.5 text-slate-500 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                )}
               </div>
             );
           })}
@@ -556,18 +527,6 @@ export default function PQRSListPage() {
                     })()}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {canDelete && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDelete(p);
-                        }}
-                        className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"
-                        title="Eliminar"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
                   </td>
                 </tr>
               ))}

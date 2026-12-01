@@ -37,6 +37,8 @@ const CorrespondenciaDashboard = lazy(() => import("@/features/correspondencia/C
 const CorrespondenciaListPage = lazy(() => import("@/features/correspondencia/CorrespondenciaListPage"));
 const CorrespondenciaDetailPage = lazy(() => import("@/features/correspondencia/CorrespondenciaDetailPage"));
 const CorrespondenciaInformesPage = lazy(() => import("@/features/correspondencia/CorrespondenciaInformesPage"));
+const CorrespondenciaVentanillaPage = lazy(() => import("@/features/correspondencia/CorrespondenciaVentanillaPage"));
+const CorrespondenciaActosPage = lazy(() => import("@/features/correspondencia/CorrespondenciaActosPage"));
 const PlanesLayout = lazy(() => import("@/features/planes/PlanesLayout"));
 const PlanesDashboard = lazy(() => import("@/features/planes/PlanesDashboard"));
 const PlanesListPage = lazy(() => import("@/features/planes/PlanesListPage"));
@@ -57,6 +59,7 @@ const GdExpedientesPage = lazy(() => import("@/features/gestion-documental/GdExp
 const GdExpedienteDetailPage = lazy(() => import("@/features/gestion-documental/GdExpedienteDetailPage"));
 const GdInventarioPage = lazy(() => import("@/features/gestion-documental/GdInventarioPage"));
 const GdTransferenciasPage = lazy(() => import("@/features/gestion-documental/GdTransferenciasPage"));
+const GdDisposicionPage = lazy(() => import("@/features/gestion-documental/GdDisposicionPage"));
 const GdInformesPage = lazy(() => import("@/features/gestion-documental/GdInformesPage"));
 const SecopLayout = lazy(() => import("@/features/secop/SecopLayout"));
 const SecopResumen = lazy(() => import("@/features/secop/SecopResumen"));
@@ -221,8 +224,24 @@ export default function App(): ReactElement {
             <Route element={<ModuleRouteGuard moduleKey="correspondencia" />}>
               <Route path="/correspondencia" element={<CorrespondenciaLayout />}>
                 <Route index element={<CorrespondenciaDashboard />} />
+                <Route path="ventanilla" element={<CorrespondenciaVentanillaPage />} />
                 <Route path="entrada" element={<CorrespondenciaListPage sentido="entrada" />} />
                 <Route path="salida" element={<CorrespondenciaListPage sentido="salida" />} />
+                <Route path="internas" element={<CorrespondenciaListPage sentido="interna" />} />
+                <Route
+                  path="pendientes"
+                  element={<CorrespondenciaListPage preset={{ pendientes: "true" }} mostrarSla={false} puedeRadicar={false} />}
+                />
+                <Route path="mis" element={<CorrespondenciaListPage preset={{ mis: "1" }} puedeRadicar={false} />} />
+                <Route
+                  path="seguimiento"
+                  element={<CorrespondenciaListPage preset={{ vencidos: "true" }} titulo="Trámites con término vencido" puedeRadicar={false} />}
+                />
+                <Route path="actos" element={<CorrespondenciaActosPage />} />
+                <Route
+                  path="anuladas"
+                  element={<CorrespondenciaListPage preset={{ estado: "anulada" }} mostrarSla={false} puedeRadicar={false} />}
+                />
                 <Route path="todas" element={<CorrespondenciaListPage />} />
                 <Route path="informes" element={<CorrespondenciaInformesPage />} />
                 <Route path=":id" element={<CorrespondenciaDetailPage />} />
@@ -256,6 +275,10 @@ export default function App(): ReactElement {
                 <Route path="instrumentos" element={<GdInstrumentosPage />} />
                 <Route path="clasificacion" element={<GdClasificacionPage />} />
                 <Route path="expedientes" element={<GdExpedientesPage />} />
+                <Route path="archivo/gestion" element={<GdExpedientesPage etapa="gestion" />} />
+                <Route path="archivo/central" element={<GdExpedientesPage etapa="central" />} />
+                <Route path="archivo/historico" element={<GdExpedientesPage etapa="historico" />} />
+                <Route path="disposicion" element={<GdDisposicionPage />} />
                 <Route path="expedientes/:id" element={<GdExpedienteDetailPage />} />
                 <Route path="inventario" element={<GdInventarioPage />} />
                 <Route path="transferencias" element={<GdTransferenciasPage />} />

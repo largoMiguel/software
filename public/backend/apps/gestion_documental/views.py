@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
-from django.db.models import Count
+from django.db.models import Count, ProtectedError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -35,8 +35,12 @@ from .models import (
     Disposicion,
     DocumentoExpediente,
     Expediente,
+    EstadoExpediente,
+    EstadoInstrumento,
+    EstadoTransferencia,
     FuidRegistro,
     InstrumentoArchivistico,
+    PlanTransferenciaAnual,
     SerieDocumental,
     TipoEventoGD,
     Transferencia,
@@ -49,7 +53,9 @@ from .serializers import (
     ExpedienteListSerializer,
     ExpedienteWriteSerializer,
     FuidRegistroSerializer,
+    IndiceElectronicoSerializer,
     InstrumentoListSerializer,
+    PlanTransferenciaSerializer,
     InstrumentoWriteSerializer,
     SerieListSerializer,
     SerieWriteSerializer,
@@ -58,8 +64,22 @@ from .serializers import (
     UnidadAdministrativaSerializer,
 )
 from .services import (
+    activar_instrumento_vigente,
+    actualizar_indice,
+    aprobar_disposicion_comite,
+    candidatos_retencion,
     cerrar_expediente,
+    ensure_expediente_modificable,
     ejecutar_transferencia,
+    incorporar_indice_firmado,
+    nueva_version_instrumento,
+    publicar_disposicion,
+    reordenar_documentos,
+    validar_cambio_estado_instrumento,
+    validar_cierre,
+    validar_expedientes_disposicion,
+    validar_transferencia,
+    verificar_integridad,
     importar_series_excel,
     log_evento,
     next_codigo_expediente,
@@ -96,6 +116,35 @@ class GdBaseViewSet(viewsets.ModelViewSet):
         ensure_gd_access(request.user, self.entity)
 
 
+def _guardar_acta(entity_id: int, tipo: str, ref_id: int, uploaded_file) -> tuple[str, str]:
+    from django.utils.text import get_valid_filename
+
+    from .services import upload_to_b2
+    from .storage_paths import acta_b2_key
+    from .validators import validate_archivo
+
+    validate_archivo(uploaded_file.name, uploaded_file.size)
+    key = acta_b2_key(entity_id, tipo, ref_id, uploaded_file.name)
+    upload_to_b2(key, uploaded_file.read(), uploaded_file.content_type or "")
+    return key, get_valid_filename(uploaded_file.name)
+
+
+def _delete_protegido(view, request, *, admin_only=True, permitido=None):
+    """Borrado restringido: solo admin, solo si `permitido(obj)` y sin dependencias."""
+    if admin_only and not _is_admin(request.user):
+        raise PermissionDenied("Solo administradores pueden eliminar este registro.")
+    obj = view.get_object()
+    if permitido is not None:
+        msg = permitido(obj)
+        if msg:
+            raise ValidationError(msg)
+    try:
+        obj.delete()
+    except ProtectedError:
+        raise ValidationError("El registro tiene información relacionada y no puede eliminarse.")
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class InstrumentoViewSet(GdBaseViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
@@ -116,6 +165,42 @@ class InstrumentoViewSet(GdBaseViewSet):
             raise PermissionDenied("Los contratistas no pueden crear instrumentos.")
         obj = serializer.save(entity=self.entity, created_by=self.request.user)
         log_evento(self.entity, TipoEventoGD.INSTRUMENTO, self.request.user, {"id": obj.id, "tipo": obj.tipo})
+
+    def perform_update(self, serializer):
+        if _contratista_only(self.request.user):
+            raise PermissionDenied("Los contratistas no pueden modificar instrumentos.")
+        inst = serializer.instance
+        nuevo_estado = serializer.validated_data.get("estado", inst.estado)
+        if inst.estado != EstadoInstrumento.BORRADOR:
+            permitidos = {"estado", "codigo_rusd", "fecha_inscripcion_rusd", "fecha_publicacion",
+                          "fecha_convalidacion", "acta_comite", "fecha_aprobacion_comite", "notas"}
+            extra = set(serializer.validated_data) - permitidos
+            if extra:
+                raise ValidationError("Un instrumento aprobado no se modifica; cree una nueva versión.")
+        for k, v in serializer.validated_data.items():
+            if k != "estado":
+                setattr(inst, k, v)
+        validar_cambio_estado_instrumento(inst, nuevo_estado)
+        obj = serializer.save()
+        if obj.estado == EstadoInstrumento.VIGENTE:
+            activar_instrumento_vigente(obj)
+        log_evento(self.entity, TipoEventoGD.INSTRUMENTO, self.request.user, {"id": obj.id, "estado": obj.estado})
+
+    def destroy(self, request, *args, **kwargs):
+        return _delete_protegido(
+            self,
+            request,
+            permitido=lambda o: None
+            if o.estado == EstadoInstrumento.BORRADOR and not o.series.exists()
+            else "Solo se eliminan instrumentos en borrador y sin series.",
+        )
+
+    @action(detail=True, methods=["post"], url_path="nueva-version")
+    def nueva_version(self, request, pk=None):
+        if _contratista_only(request.user):
+            raise PermissionDenied("Sin permiso.")
+        nuevo = nueva_version_instrumento(self.get_object(), request.user)
+        return Response(InstrumentoListSerializer(nuevo).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="archivo")
     def upload_archivo(self, request, pk=None):
@@ -141,6 +226,15 @@ class UnidadAdministrativaViewSet(GdBaseViewSet):
             raise PermissionDenied("Los contratistas no pueden crear unidades administrativas.")
         serializer.save(entity=self.entity)
 
+    def destroy(self, request, *args, **kwargs):
+        return _delete_protegido(
+            self,
+            request,
+            permitido=lambda o: None
+            if not (o.series.exists() or o.expedientes.exists() or o.hijas.exists())
+            else "La unidad tiene series, expedientes o dependencias asociadas.",
+        )
+
 
 class SerieViewSet(GdBaseViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
@@ -162,6 +256,22 @@ class SerieViewSet(GdBaseViewSet):
             raise PermissionDenied("Los contratistas no pueden crear series.")
         serializer.save(entity=self.entity)
 
+    def perform_update(self, serializer):
+        ser = serializer.instance
+        if ser.instrumento_id and ser.instrumento.estado != EstadoInstrumento.BORRADOR:
+            raise ValidationError("La serie pertenece a un instrumento aprobado; cree una nueva versión.")
+        serializer.save()
+
+    def destroy(self, request, *args, **kwargs):
+        return _delete_protegido(
+            self,
+            request,
+            permitido=lambda o: None
+            if (not o.instrumento_id or o.instrumento.estado == EstadoInstrumento.BORRADOR)
+            and not o.expedientes.exists()
+            else "La serie está en un instrumento aprobado o tiene expedientes.",
+        )
+
     @action(detail=False, methods=["post"], url_path="importar")
     def importar(self, request):
         if not _is_admin(request.user):
@@ -176,7 +286,8 @@ class SerieViewSet(GdBaseViewSet):
 
 
 class ExpedienteViewSet(GdBaseViewSet):
-    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    # Los expedientes son documentos oficiales de archivo: no se eliminan.
+    http_method_names = ["get", "post", "patch", "head", "options"]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
 
     def get_queryset(self):
@@ -214,6 +325,10 @@ class ExpedienteViewSet(GdBaseViewSet):
         )
         return Response(ExpedienteDetailSerializer(obj).data)
 
+    def perform_update(self, serializer):
+        ensure_expediente_modificable(serializer.instance)
+        serializer.save()
+
     def perform_create(self, serializer):
         data = serializer.validated_data
         codigo = data.get("codigo") or next_codigo_expediente(self.entity.id)
@@ -231,8 +346,7 @@ class ExpedienteViewSet(GdBaseViewSet):
     @action(detail=True, methods=["post"], url_path="documentos")
     def upload_documento(self, request, pk=None):
         obj = self.get_object()
-        if obj.estado == "cerrado" and _contratista_only(request.user):
-            raise PermissionDenied("Expediente cerrado.")
+        ensure_expediente_modificable(obj)  # aplica a TODOS los roles
         archivo = request.FILES.get("archivo")
         if not archivo:
             raise ValidationError({"archivo": "Archivo requerido."})
@@ -253,7 +367,43 @@ class ExpedienteViewSet(GdBaseViewSet):
             raise PermissionDenied("Los contratistas no pueden cerrar expedientes.")
         obj = self.get_object()
         cerrar_expediente(obj, request.user)
+        obj.refresh_from_db()
         return Response(ExpedienteDetailSerializer(obj).data)
+
+    @action(detail=True, methods=["get"], url_path="validar-cierre")
+    def validar_cierre_action(self, request, pk=None):
+        obj = self.get_object()
+        errores = validar_cierre(obj)
+        return Response({"puede_cerrar": not errores, "errores": errores})
+
+    @action(detail=True, methods=["get"], url_path="indice")
+    def indice(self, request, pk=None):
+        obj = self.get_object()
+        if obj.estado == EstadoExpediente.ABIERTO:
+            actualizar_indice(obj)
+        return Response(IndiceElectronicoSerializer(obj.indices.all(), many=True).data)
+
+    @action(detail=True, methods=["post"], url_path="firmar-indice")
+    def firmar_indice(self, request, pk=None):
+        if _contratista_only(request.user):
+            raise PermissionDenied("Sin permiso.")
+        obj = self.get_object()
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            raise ValidationError({"archivo": "Adjunte el índice firmado."})
+        incorporar_indice_firmado(obj, archivo, request.data.get("firma_referencia", ""), request.user)
+        obj.refresh_from_db()
+        return Response(ExpedienteDetailSerializer(obj).data)
+
+    @action(detail=True, methods=["get"], url_path="verificar-integridad")
+    def verificar_integridad_action(self, request, pk=None):
+        return Response(verificar_integridad(self.get_object()))
+
+    @action(detail=True, methods=["post"], url_path="reordenar")
+    def reordenar(self, request, pk=None):
+        obj = self.get_object()
+        reordenar_documentos(obj, [int(i) for i in request.data.get("orden", [])], request.user)
+        return Response({"ok": True})
 
 
 class FuidViewSet(GdBaseViewSet):
@@ -268,6 +418,9 @@ class FuidViewSet(GdBaseViewSet):
 
     def perform_create(self, serializer):
         serializer.save(entity=self.entity)
+
+    def destroy(self, request, *args, **kwargs):
+        return _delete_protegido(self, request)
 
     @action(detail=False, methods=["post"], url_path="generar-desde-expedientes")
     def generar_desde_expedientes(self, request):
@@ -326,6 +479,40 @@ class TransferenciaViewSet(GdBaseViewSet):
             exps = expedientes_queryset(self.request.user, self.entity).filter(pk__in=ids)
             obj.expedientes.set(exps)
 
+    def perform_update(self, serializer):
+        if serializer.instance.estado == EstadoTransferencia.EJECUTADA:
+            raise ValidationError("Una transferencia ejecutada no se modifica.")
+        ids = serializer.validated_data.pop("expediente_ids", None)
+        obj = serializer.save()
+        if ids is not None:
+            obj.expedientes.set(expedientes_queryset(self.request.user, self.entity).filter(pk__in=ids))
+
+    def destroy(self, request, *args, **kwargs):
+        return _delete_protegido(
+            self,
+            request,
+            permitido=lambda o: None
+            if o.estado == EstadoTransferencia.BORRADOR
+            else "Una transferencia ejecutada no puede eliminarse.",
+        )
+
+    @action(detail=True, methods=["get"], url_path="validar")
+    def validar(self, request, pk=None):
+        errores = validar_transferencia(self.get_object())
+        return Response({"puede_ejecutar": not errores, "errores": errores})
+
+    @action(detail=True, methods=["post"], url_path="acta", parser_classes=(MultiPartParser, FormParser))
+    def acta_archivo(self, request, pk=None):
+        obj = self.get_object()
+        if obj.estado == EstadoTransferencia.EJECUTADA:
+            raise ValidationError("La transferencia ya fue ejecutada.")
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            raise ValidationError({"archivo": "Archivo requerido."})
+        obj.b2_key_acta, obj.nombre_acta = _guardar_acta(self.entity.id, "transferencia", obj.id, archivo)
+        obj.save(update_fields=["b2_key_acta", "nombre_acta"])
+        return Response(TransferenciaListSerializer(obj).data)
+
     @action(detail=True, methods=["post"], url_path="ejecutar")
     def ejecutar(self, request, pk=None):
         if not _is_admin(request.user):
@@ -338,21 +525,153 @@ class TransferenciaViewSet(GdBaseViewSet):
 
 
 class DisposicionViewSet(GdBaseViewSet):
+    """Flujo administrativo de disposición final. No elimina ni ejecuta nada."""
+
     serializer_class = DisposicionSerializer
     http_method_names = ["get", "post", "head", "options"]
+    parser_classes = (JSONParser, MultiPartParser, FormParser)
 
     def get_queryset(self):
         return Disposicion.objects.filter(entity=self.entity).prefetch_related("expedientes")
 
-    def perform_create(self, serializer):
+    def _admin(self):
         if not _is_admin(self.request.user):
-            raise PermissionDenied("Solo administradores pueden registrar disposiciones.")
+            raise PermissionDenied("Solo administradores gestionan la disposición final.")
+
+    def perform_create(self, serializer):
+        self._admin()
+        ids = serializer.validated_data.pop("expediente_ids", [])
+        exps = list(expedientes_queryset(self.request.user, self.entity).filter(pk__in=ids))
+        if len(exps) != len(set(ids)):
+            raise ValidationError({"expediente_ids": "Hay expedientes no disponibles."})
+        validar_expedientes_disposicion(self.entity, exps)
+        obj = serializer.save(entity=self.entity, created_by=self.request.user)
+        obj.expedientes.set(exps)
+        log_evento(self.entity, TipoEventoGD.DISPOSICION, self.request.user, {"id": obj.id})
+
+    @action(detail=True, methods=["post"], url_path="inventario")
+    def inventario(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            raise ValidationError({"archivo": "Archivo requerido."})
+        obj.b2_key_inventario, _ = _guardar_acta(self.entity.id, "disposicion-inventario", obj.id, archivo)
+        obj.save(update_fields=["b2_key_inventario"])
+        return Response(DisposicionSerializer(obj).data)
+
+    @action(detail=True, methods=["post"], url_path="publicar")
+    def publicar(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        if request.data.get("codigo_rusd"):
+            obj.codigo_rusd = request.data["codigo_rusd"]
+        inicio = request.data.get("fecha_inicio") or str(timezone.localdate())
+        from datetime import date
+
+        publicar_disposicion(obj, date.fromisoformat(inicio), request.user)
+        return Response(DisposicionSerializer(obj).data)
+
+    @action(detail=True, methods=["post"], url_path="observaciones")
+    def observaciones(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        if obj.estado not in ("publicada", "suspendida"):
+            raise ValidationError("Solo se registran observaciones durante la publicación.")
+        lista = list(obj.observaciones_ciudadanas)
+        idx = request.data.get("resolver")
+        if idx is not None:
+            lista[int(idx)]["resuelta"] = True
+            lista[int(idx)]["respuesta"] = request.data.get("respuesta", "")
+        else:
+            lista.append(
+                {
+                    "fecha": str(timezone.localdate()),
+                    "autor": request.data.get("autor", ""),
+                    "texto": request.data.get("texto", ""),
+                    "resuelta": False,
+                }
+            )
+        obj.observaciones_ciudadanas = lista
+        obj.save(update_fields=["observaciones_ciudadanas"])
+        return Response(DisposicionSerializer(obj).data)
+
+    @action(detail=True, methods=["post"], url_path="conceptos")
+    def conceptos(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        obj.conceptos_tecnicos = list(obj.conceptos_tecnicos) + [
+            {
+                "fecha": str(timezone.localdate()),
+                "entidad": request.data.get("entidad", ""),
+                "texto": request.data.get("texto", ""),
+            }
+        ]
+        obj.save(update_fields=["conceptos_tecnicos"])
+        return Response(DisposicionSerializer(obj).data)
+
+    @action(detail=True, methods=["post"], url_path="suspender")
+    def suspender(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        motivo = (request.data.get("motivo") or "").strip()
+        if not motivo:
+            raise ValidationError({"motivo": "Indique el motivo de la suspensión."})
+        obj.estado = "suspendida"
+        obj.suspendida_motivo = motivo
+        obj.save(update_fields=["estado", "suspendida_motivo"])
+        return Response(DisposicionSerializer(obj).data)
+
+    @action(detail=True, methods=["post"], url_path="aprobar-comite")
+    def aprobar_comite(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        from datetime import date
+
+        fecha = request.data.get("fecha") or str(timezone.localdate())
+        aprobar_disposicion_comite(
+            obj, acta=request.data.get("acta", ""), fecha=date.fromisoformat(fecha), actor=request.user
+        )
+        return Response(DisposicionSerializer(obj).data)
+
+    @action(detail=True, methods=["post"], url_path="acta-firmada")
+    def acta_firmada(self, request, pk=None):
+        self._admin()
+        obj = self.get_object()
+        if obj.estado != "aprobada_comite":
+            raise ValidationError("El acta firmada se incorpora tras la aprobación del Comité.")
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            raise ValidationError({"archivo": "Archivo requerido."})
+        obj.b2_key_acta_firmada, nombre = _guardar_acta(self.entity.id, "disposicion-acta", obj.id, archivo)
+        obj.b2_key_acta = obj.b2_key_acta_firmada
+        obj.estado = "acta_firmada"
+        obj.evidencias = list(obj.evidencias) + [
+            {"tipo": "acta_firmada", "nombre": nombre, "fecha": str(timezone.localdate())}
+        ]
+        obj.save()
+        return Response(DisposicionSerializer(obj).data)
+
+
+class PlanTransferenciaViewSet(GdBaseViewSet):
+    serializer_class = PlanTransferenciaSerializer
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        return PlanTransferenciaAnual.objects.filter(entity=self.entity)
+
+    def perform_create(self, serializer):
+        if _contratista_only(self.request.user):
+            raise PermissionDenied("Sin permiso.")
         ids = serializer.validated_data.pop("expediente_ids", [])
         obj = serializer.save(entity=self.entity, created_by=self.request.user)
-        if ids:
-            exps = expedientes_queryset(self.request.user, self.entity).filter(pk__in=ids)
-            obj.expedientes.set(exps)
-        log_evento(self.entity, TipoEventoGD.DISPOSICION, self.request.user, {"id": obj.id})
+        obj.expedientes.set(expedientes_queryset(self.request.user, self.entity).filter(pk__in=ids))
+
+    def perform_update(self, serializer):
+        ids = serializer.validated_data.pop("expediente_ids", None)
+        obj = serializer.save()
+        if ids is not None:
+            obj.expedientes.set(expedientes_queryset(self.request.user, self.entity).filter(pk__in=ids))
 
 
 class GestionDocumentalStatsViewSet(viewsets.ViewSet):
@@ -388,22 +707,5 @@ class GestionDocumentalExportViewSet(viewsets.ViewSet):
     def candidatos_disposicion(self, request):
         entity = _entity_for_user(request.user)
         ensure_gd_access(request.user, entity)
-        from datetime import timedelta
-
-        hoy = timezone.localdate()
-        candidatos = []
-        for exp in expedientes_queryset(request.user, entity).select_related("serie"):
-            if not exp.fecha_extrema_final or not exp.serie:
-                continue
-            limite = exp.fecha_extrema_final + timedelta(days=exp.serie.retencion_gestion_anios * 365)
-            if limite <= hoy:
-                candidatos.append(
-                    {
-                        "id": exp.id,
-                        "codigo": exp.codigo,
-                        "titulo": exp.titulo,
-                        "disposicion_final": exp.serie.disposicion_final,
-                        "fecha_limite": limite.isoformat(),
-                    }
-                )
+        candidatos = candidatos_retencion(expedientes_queryset(request.user, entity))
         return Response({"candidatos": candidatos, "total": len(candidatos)})

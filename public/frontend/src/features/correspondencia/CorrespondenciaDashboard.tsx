@@ -67,8 +67,8 @@ export default function CorrespondenciaDashboard() {
   return (
     <div className="space-y-6">
       <div className="rounded-[0.3rem] border border-[#b8e4ef] bg-[#f0f9fc] px-4 py-3 text-sm text-[#0d4f61]">
-        Plazos en <strong>días hábiles Colombia</strong> (lun–vie, sin festivos nacionales). Separado
-        del módulo PQRS ciudadano.
+        Servicio central de radicación: consecutivos anuales por entidad (E-, S-, I-) para todos los canales,
+        incluidas las PQRS. Plazos en <strong>días hábiles Colombia</strong> (lun–vie, sin festivos).
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -96,7 +96,7 @@ export default function CorrespondenciaDashboard() {
         <StatCard
           label="Total"
           value={stats.total}
-          sub={`E: ${stats.por_sentido.entrada} · S: ${stats.por_sentido.salida}`}
+          sub={`E: ${stats.por_sentido.entrada} · S: ${stats.por_sentido.salida} · I: ${stats.por_sentido.interna}`}
           icon={<Mail className="h-5 w-5" />}
           accent="border-l-emerald-500"
           iconBg="bg-emerald-500"
@@ -105,9 +105,13 @@ export default function CorrespondenciaDashboard() {
 
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { to: "/correspondencia/entrada", title: "Correspondencia de entrada", sub: "Radicar y gestionar" },
-          { to: "/correspondencia/salida", title: "Correspondencia de salida", sub: "Oficios y remisiones" },
-          { to: "/correspondencia/informes", title: "Informes", sub: "Excel y PDF filtrados" },
+          {
+            to: "/correspondencia/pendientes",
+            title: "Por clasificar y distribuir",
+            sub: `${stats.pendientes_clasificacion} por clasificar · ${stats.pendientes_distribucion} por distribuir`,
+          },
+          { to: "/correspondencia/ventanilla", title: "Ventanilla Única", sub: "Radicar entrada, salida o interna" },
+          { to: "/correspondencia/seguimiento", title: "Seguimiento", sub: `${stats.vencidas} vencidas · ${stats.anuladas} anuladas` },
         ].map((item) => (
           <Link
             key={item.to}

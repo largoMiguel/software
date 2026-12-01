@@ -87,7 +87,7 @@ def _save_email_content_document(
 
 def attach_archivos_from_uploads(pqrs: PQRS, files: list, user) -> None:
     """Adjunta archivos desde objetos upload de Django/DRF."""
-    existentes = pqrs.archivos.count()
+    existentes = pqrs.archivos.filter(retirado=False).count()
     disponibles = MAX_ARCHIVOS - existentes
     if disponibles <= 0:
         raise ValidationError({"archivos": f"Ya se alcanzó el límite de {MAX_ARCHIVOS} archivos."})
@@ -128,7 +128,7 @@ def attach_archivos_from_bytes(
     content_types = content_types or {}
     validate = validate_inbound_attachment if skip_extension_check else validate_uploaded_file
     if limit_archivos:
-        existentes = pqrs.archivos.count()
+        existentes = pqrs.archivos.filter(retirado=False).count()
         disponibles = MAX_ARCHIVOS - existentes
         if disponibles <= 0:
             return
@@ -424,6 +424,11 @@ def sincronizar_asignaciones(
                     sec.nombre,
                 )
 
+    if secretarias:
+        from apps.pqrs.services.radicacion import sincronizar_distribucion
+
+        sincronizar_distribucion(pqrs, user, justificacion)
+
     return agregadas
 
 
@@ -488,12 +493,38 @@ def crear_pqrs_desde_ia(
     if isinstance(fecha_base, datetime) and timezone.is_naive(fecha_base):
         fecha_base = timezone.make_aware(fecha_base, timezone.get_current_timezone())
 
+    from apps.pqrs.services.radicacion import radicar_pqrs_central
+
     with transaction.atomic():
-        numero = PQRS.generar_radicado(entity.id)
+        corr = radicar_pqrs_central(
+            entity,
+            user=created_by,
+            tipo=tipo,
+            canal_llegada=canal_llegada,
+            asunto=extraido["asunto"],
+            descripcion=extraido["descripcion"],
+            dias=dias,
+            nombre=extraido.get("nombre_ciudadano"),
+            email=extraido.get("email_ciudadano"),
+            direccion=extraido.get("direccion_ciudadano"),
+            cedula=extraido.get("cedula_ciudadano"),
+            fecha_base=fecha_base,
+            idempotency_key=(email_meta or {}).get("message_id") if email_meta else None,
+            ia=True,
+            sugerencia_ia={
+                "tipo_solicitud": tipo,
+                "secretaria_sugerida": extraido.get("secretaria"),
+            },
+        )
+        existente = PQRS.objects.filter(correspondencia=corr).first()
+        if existente:  # reintento de integración: no duplica radicado ni PQRS
+            return existente
+        numero = corr.numero_radicado
         pqrs = PQRS.objects.create(
             entity=entity,
             created_by=created_by,
             numero_radicado=numero,
+            correspondencia=corr,
             tipo_solicitud=tipo,
             asunto=extraido["asunto"],
             descripcion=extraido["descripcion"],

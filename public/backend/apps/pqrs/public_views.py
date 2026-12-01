@@ -110,12 +110,30 @@ class PublicPQRSCreateView(APIView):
         fecha_base = timezone.now()
         fecha_venc = sumar_dias_habiles(fecha_base, dias)
 
+        from apps.pqrs.services.radicacion import radicar_pqrs_central
+
         with transaction.atomic():
-            numero = PQRS.generar_radicado(entity.id)
+            corr = radicar_pqrs_central(
+                entity,
+                user=None,
+                tipo=tipo,
+                canal_llegada="web",
+                asunto=asunto,
+                descripcion=descripcion,
+                dias=dias,
+                nombre=None if anonimo else (data.get("nombre_ciudadano") or None),
+                email=None if anonimo else (data.get("email_ciudadano") or None),
+                direccion=None if anonimo else (data.get("direccion_ciudadano") or None),
+                cedula=None if anonimo else (data.get("cedula_ciudadano") or None),
+                anonimo=anonimo,
+                fecha_base=fecha_base,
+            )
+            numero = corr.numero_radicado
             pqrs = PQRS.objects.create(
                 entity=entity,
                 created_by=None,
                 numero_radicado=numero,
+                correspondencia=corr,
                 tipo_solicitud=tipo,
                 asunto=asunto,
                 descripcion=descripcion,

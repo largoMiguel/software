@@ -25,6 +25,7 @@ DIAS_RESPUESTA_LEY1755: dict[str, int] = {
     "felicitacion": 15,
     "solicitud_informacion": 10,
     "copia": 10,
+    "consulta": 30,
     "otro": 15,
 }
 
@@ -116,6 +117,7 @@ class TipoSolicitud(models.TextChoices):
     FELICITACION = "felicitacion", "Felicitación"
     SOLICITUD_INFORMACION = "solicitud_informacion", "Solicitud de información"
     COPIA = "copia", "Copia de documentos"
+    CONSULTA = "consulta", "Consulta"
     OTRO = "otro", "Otro"
 
 
@@ -179,7 +181,16 @@ class PQRS(models.Model):
         help_text="Usuarios delegados (p. ej. contratistas bajo un secretario).",
     )
 
-    numero_radicado = models.CharField(max_length=64, unique=True, db_index=True)
+    numero_radicado = models.CharField(max_length=64, db_index=True)
+    # Identificador anterior a la radicación central (se conserva para consultas históricas)
+    radicado_historico = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    correspondencia = models.OneToOneField(
+        "correspondencia.Correspondencia",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pqrs",
+    )
 
     # Identificación del ciudadano
     tipo_identificacion = models.CharField(max_length=50, default="CC")
@@ -235,6 +246,11 @@ class PQRS(models.Model):
         verbose_name = "PQRS"
         verbose_name_plural = "PQRS"
         ordering = ["-fecha_solicitud", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entity", "numero_radicado"], name="uniq_pqrs_entity_radicado"
+            )
+        ]
         indexes = [
             models.Index(fields=["entity", "estado"], name="pqrs_entity_estado_idx"),
             models.Index(fields=["entity", "fecha_solicitud"], name="pqrs_entity_fsol_idx"),
@@ -278,7 +294,7 @@ class AsignacionAuditoria(models.Model):
 
     pqrs = models.ForeignKey(
         PQRS,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="auditoria",
         db_column="pqrs_id",
     )
@@ -341,7 +357,7 @@ class PQRSArchivo(models.Model):
 
     pqrs = models.ForeignKey(
         PQRS,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="archivos",
         db_column="pqrs_id",
     )
@@ -361,6 +377,17 @@ class PQRSArchivo(models.Model):
         related_name="pqrs_archivos_subidos",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    # El archivo nunca se borra: "retirar" solo lo oculta con motivo y responsable
+    retirado = models.BooleanField(default=False)
+    retirado_motivo = models.TextField(blank=True, default="")
+    retirado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    retirado_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "pqrs_archivos"
@@ -373,6 +400,41 @@ class PQRSArchivo(models.Model):
 
     def __str__(self) -> str:
         return f"{self.pqrs_id} — {self.nombre_original or self.archivo.name}"
+
+
+class TipoRespuestaPQRS(models.TextChoices):
+    PARCIAL = "parcial", "Parcial"
+    DEFINITIVA = "definitiva", "Definitiva"
+    COMPLEMENTARIA = "complementaria", "Complementaria"
+
+
+class PQRSRespuesta(models.Model):
+    """Historial inmutable de respuestas (múltiples y complementarias)."""
+
+    pqrs = models.ForeignKey(PQRS, on_delete=models.PROTECT, related_name="respuestas")
+    tipo = models.CharField(
+        max_length=20, choices=TipoRespuestaPQRS.choices, default=TipoRespuestaPQRS.DEFINITIVA
+    )
+    texto = models.TextField(blank=True, default="")
+    archivo_respuesta = models.CharField(max_length=255, blank=True, default="")
+    fecha_respuesta = models.DateTimeField(default=timezone.now)
+    vigente = models.BooleanField(default=True)
+    reemplazada_por_reapertura = models.BooleanField(default=False)
+    correspondencia_salida = models.ForeignKey(
+        "correspondencia.Correspondencia",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    registrada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "pqrs_respuestas"
+        ordering = ["fecha_respuesta", "id"]
 
 
 class TipoCorreoPQRS(models.TextChoices):

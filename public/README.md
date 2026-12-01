@@ -34,24 +34,24 @@ software/public/
 │   │   ├── accounts/              # User custom (email) + auth Clerk + gestión usuarios
 │   │   ├── rbac/                  # Roles + permissions (Group + RoleMeta)
 │   │   ├── entities/              # Entidades + Secretarías (multi-tenancy)
+│   │   ├── ai/                    # Capa IA transversal: auditoría de llamadas, prompts versionados,
+│   │   │                          #   embeddings (pgvector), alertas/insights, copiloto interno
+│   │   ├── pqrs/                  # Módulo PQRS completo
+│   │   │   ├── models.py          # PQRS, AsignacionAuditoria, PQRSArchivo
+│   │   │   ├── views.py           # ViewSet + acciones: asignar, responder, auto-create (IA)
+│   │   │   ├── public_views.py · public_urls.py   # API pública del portal ciudadano
+│   │   │   └── services/ai.py     # Extracción de texto (PDF/DOCX/TXT) + llamada OpenAI
+│   │   ├── google_integration/    # OAuth Gmail (login_gmail_pqrs) + Add-on PQRS en Gmail
 │   │   ├── pdm/                   # Módulo PDM + chat IA público
 │   │   │   ├── chat_tools.py      # Consultas read-only acotadas por entidad
 │   │   │   ├── chat_service.py    # Orquestador OpenAI tool-calling
 │   │   │   ├── public_chat_views.py · public_chat_urls.py
 │   │   │   └── models.py          # Productos, actividades, chat conversations
-│   │   ├── pqrs/                  # Módulo PQRS completo
-│   │   │   ├── models.py          # PQRS, AsignacionAuditoria, PQRSArchivo
-│   │   │   ├── serializers.py
-│   │   │   ├── views.py           # ViewSet + acciones: asignar, responder, auto-create (IA)
-│   │   │   ├── public_views.py    # API pública del portal ciudadano
-│   │   │   ├── public_urls.py
-│   │   │   ├── admin.py
-│   │   │   ├── services/
-│   │   │   │   └── ai.py          # Extracción de texto (PDF/DOCX/TXT) + llamada OpenAI
-│   │   │   └── migrations/
-│   │   ├── secop/                  # Módulo Contratación SECOP I/II
-│   │   ├── planes/                 # Planes Institucionales (Decreto 612)
-│   │   ├── gestion_documental/    # Gestión documental SGDEA (Ley 594 / AGN 001-2024)
+│   │   ├── secop/                 # Contratación SECOP I/II
+│   │   ├── planes/                # Planes Institucionales (Decreto 612) + informes
+│   │   ├── gestion_documental/    # SGDEA (Ley 594 / AGN 001-2024)
+│   │   ├── correspondencia/       # Radicación de correspondencia entrante/saliente + anexos
+│   │   ├── asistencia/            # Control de asistencia: funcionarios, kiosco, reconocimiento facial
 │   │   ├── pic/                   # PIC — Plan de Intervenciones Colectivas
 │   │   └── common/
 │   │       └── management/commands/bootstrap_app.py
@@ -60,31 +60,51 @@ software/public/
 │   └── manage.py
 ├── frontend/                      # React + Vite + Tailwind v4
 │   ├── src/
+│   │   ├── App.tsx · main.tsx
 │   │   ├── core/
-│   │   │   ├── api/
-│   │   │   │   ├── client.ts      # Axios + token Clerk por petición
-│   │   │   │   ├── pqrs.ts        # API PQRS (list, create, autoCreate, archivos…)
-│   │   │   │   └── pqrsPublic.ts  # API portal ciudadano
-│   │   │   └── auth/              # store · api · RequireAuth · RequireRole · RequireModule (Clerk session)
+│   │   │   ├── api/               # client.ts (Axios + token Clerk) + un cliente por módulo
+│   │   │   ├── auth/              # store · api · RequireAuth · RequireRole · RequireModule (Clerk session)
+│   │   │   ├── ai/ · face/        # Utilidades IA y reconocimiento facial (face-api.js)
+│   │   │   ├── routing/ · modules.ts
+│   │   │   └── queryClient.ts
 │   │   ├── features/
-│   │   │   ├── auth/LoginPage.tsx
+│   │   │   ├── auth/              # LoginPage
+│   │   │   ├── showcase/ · nosotros/ · legal/   # Landing pública, "Nosotros", condiciones y privacidad
+│   │   │   ├── superadmin/        # EntitiesPage · EntityDetailPage
+│   │   │   ├── users/             # UsersPage
+│   │   │   ├── settings/          # CorreoInstitucionalPage (conectar Gmail)
+│   │   │   ├── pqrs/              # Layout · Dashboard · List/Detail/Nueva/Edit · Informes · PublicPQRSPortal
+│   │   │   ├── pdm/               # Productos · Proyectos · Análisis · Informes · import Excel (worker)
 │   │   │   ├── pdmchat/           # PublicPdmChatPage (chat IA PDM público)
-│   │   │   ├── pqrs/              # PqrsLayout · Dashboard · List/Detail/Nueva/Edit · Informes · PublicPQRSPortal
-│   │   │   ├── users/UsersPage.tsx
-│   │   │   └── superadmin/        # EntitiesPage · EntityDetailPage
-│   │   └── components/layout/
+│   │   │   ├── secop/             # Contratación
+│   │   │   ├── planes/            # Planes 612 · Cronograma · Informe trimestral
+│   │   │   ├── gestion-documental/ # Clasificación · Expedientes · Inventario · Transferencias · Instrumentos
+│   │   │   ├── correspondencia/   # Dashboard · Lista · Detalle · Informes
+│   │   │   ├── asistencia/        # Dashboard · Funcionarios · Equipos · Registros
+│   │   │   ├── kiosk/             # KioskPage (marcación de asistencia en equipo dedicado)
+│   │   │   └── pic/               # Actividades · Encargados · carga Excel
+│   │   ├── components/layout/
+│   │   ├── lib/ · store/
 │   ├── index.html · vite.config.ts · tsconfig.json
 │   ├── nginx.conf · Dockerfile
 │   └── package.json
 ├── deploy/
-│   ├── docker-compose.prod.yml    # db + backend + frontend + nginx + cloudflared
-│   ├── nginx/
-│   ├── cloudflared/               # config.yml + config.template.yml
+│   ├── docker-compose.prod.yml    # db + redis + backend + celery + frontend + nginx + cloudflared
+│   ├── docker-compose.demo.yml    # stack demo (development → demo.softone360.com)
+│   ├── nginx/ · cloudflared/      # Reverse proxy + túnel (config.yml compartido prod/demo)
+│   ├── cloudflare-worker/         # Worker de entrega firmada de archivos (files.*)
+│   ├── google-addon/              # Manifiestos del Add-on de Gmail (demo/prod)
+│   ├── beszel/                    # Monitorización del servidor
+│   ├── keys/ · sites/ · docs/
 │   └── scripts/
-│       ├── server-bootstrap.sh
-│       ├── deploy.sh
-│       ├── sync.sh
-│       └── backup-db.sh
+│       ├── sync.sh · deploy.sh                    # Producción
+│       ├── sync-demo.sh · deploy-demo.sh          # Demo
+│       ├── deploy-cloudflare-worker*.sh           # Worker de archivos (prod / demo / from-prod)
+│       ├── setup-cloudflare-*.sh · setup-beszel-dns.sh
+│       ├── backup-db.sh · maintenance.sh · setup-maintenance-cron.sh
+│       ├── recover-stack.sh · ingest-pqrs-email.sh · clean-storage.sh
+│       └── server-*.sh                            # Bootstrap, tuning, disco/LVM, migración de DB
+├── docs/                          # Documentación por módulo (ver abajo)
 ├── docker-compose.dev.yml         # sólo PostgreSQL (dev)
 └── .env.example
 ```
@@ -95,13 +115,16 @@ software/public/
 
 | Módulo | Descripción |
 |--------|-------------|
-| PQRS | Ley 1755 — portal, IMAP, IA |
+| PQRS | Ley 1755 — portal ciudadano, ingreso IMAP/Gmail, IA |
 | PDM | Plan de desarrollo, PIIP, informes |
 | SECOP | Contratación I/II |
-| Planes | Decreto 612 |
-| Gestión documental | Ley 594 / AGN |
+| Planes | Decreto 612 — cronograma, evidencias, informe trimestral |
+| Gestión documental | SGDEA — Ley 594 / AGN (TRD/CCD, expedientes, FUID, transferencias) |
+| Correspondencia | Radicación entrante/saliente, anexos, trazabilidad |
+| Asistencia | Funcionarios, kiosco y reconocimiento facial |
 | PIC | Intervenciones colectivas |
 | Chat IA PDM | Widget público |
+| IA (transversal) | Copiloto interno, alertas/insights, embeddings y auditoría de llamadas |
 
 Detalle de endpoints, flujos y roles: **[docs/modulos.md](docs/modulos.md)**.
 

@@ -41,6 +41,7 @@ const TIPOS = [
   { value: "denuncia", label: TIPO_SOLICITUD_LABEL.denuncia, icon: AlertCircle },
   { value: "solicitud_informacion", label: TIPO_SOLICITUD_LABEL.solicitud_informacion, icon: Info },
   { value: "copia", label: TIPO_SOLICITUD_LABEL.copia, icon: FileIcon },
+  { value: "consulta", label: TIPO_SOLICITUD_LABEL.consulta, icon: Info },
   { value: "otro", label: TIPO_SOLICITUD_LABEL.otro, icon: AlignLeft },
 ] as const;
 

@@ -294,8 +294,23 @@ export default function PQRSDetailPage() {
                 )}
               </h2>
               {data && (
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-white/80">
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-white/80">
                   <span>{TIPO_SOLICITUD_LABEL[data.tipo_solicitud]}</span>
+                  {data.radicado_historico && data.radicado_historico !== data.numero_radicado && (
+                    <span title="Identificador anterior a la radicación central">
+                      ID histórico: {data.radicado_historico}
+                    </span>
+                  )}
+                  {data.correspondencia_id && (
+                    <Link to={`/correspondencia/${data.correspondencia_id}`} className="underline">
+                      Radicado oficial (Correspondencia)
+                    </Link>
+                  )}
+                  {data.expediente_id && (
+                    <Link to={`/gestion-documental/expedientes/${data.expediente_id}`} className="underline">
+                      Expediente {data.expediente_codigo}
+                    </Link>
+                  )}
                   <span className={`rounded px-1.5 py-0.5 font-medium ${ESTADO_LABEL[data.estado].color}`}>
                     {ESTADO_LABEL[data.estado].label}
                   </span>
@@ -401,13 +416,45 @@ export default function PQRSDetailPage() {
                       value={formatFechaHoraCO(data.fecha_solicitud, "") || null}
                     />
                   </div>
+                  {data.respuestas && data.respuestas.length > 0 && (
+                    <div className="mt-3">
+                      <span className="mb-1.5 block text-xs font-semibold text-slate-500">
+                        Historial de respuestas ({data.respuestas.length})
+                      </span>
+                      <ol className="space-y-1.5">
+                        {data.respuestas.map((r) => (
+                          <li key={r.id} className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                              <strong className="text-slate-700">{r.tipo_label}</strong>
+                              {formatFechaHoraCO(r.fecha_respuesta, "")}
+                              {r.registrada_por_nombre && <span>· {r.registrada_por_nombre}</span>}
+                              {r.reemplazada_por_reapertura && (
+                                <span className="rounded bg-amber-100 px-1.5 text-amber-800">Anterior a reapertura</span>
+                              )}
+                              {r.salida_radicado && <span>· Salida {r.salida_radicado}</span>}
+                            </div>
+                            {r.texto && <p className="mt-1 whitespace-pre-wrap text-slate-700">{r.texto}</p>}
+                            {r.archivo_url && (
+                              <a href={r.archivo_url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0e7490] hover:underline">
+                                Ver archivo de respuesta
+                              </a>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   {data.archivos && data.archivos.length > 0 && (
                     <div className="mt-3">
                       <span className="block text-xs font-semibold text-slate-500 mb-1.5">
-                        Archivos adjuntos ({data.archivos.length})
+                        Archivos adjuntos ({data.archivos.filter((x) => !x.retirado).length})
                       </span>
                       <div className="flex flex-col gap-1.5">
-                        {data.archivos.map((a) => (
+                        {data.archivos.map((a) => (a.retirado ? (
+                          <div key={a.id} className="rounded-md border border-dashed border-slate-300 px-3 py-1.5 text-xs text-slate-500">
+                            <span className="line-through">{a.nombre}</span> — retirado: {a.retirado_motivo}
+                          </div>
+                        ) : (
                           <div
                             key={a.id}
                             className="flex items-center gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm"
@@ -437,7 +484,7 @@ export default function PQRSDetailPage() {
                               </div>
                             )}
                           </div>
-                        ))}
+                        )))}
                       </div>
                     </div>
                   )}
@@ -793,7 +840,16 @@ export default function PQRSDetailPage() {
                   <div className="flex items-center gap-2">
                     <button
                       disabled={busy}
-                      onClick={() => handleAction(() => pqrsApi.reabrir(data.id))}
+                      onClick={() => {
+                        const justificacion = window
+                          .prompt("Justificación de la reapertura (queda registrada; la respuesta anterior se conserva):")
+                          ?.trim();
+                        if (!justificacion || justificacion.length < 10) {
+                          if (justificacion !== undefined) setErr("La justificación debe tener al menos 10 caracteres.");
+                          return;
+                        }
+                        void handleAction(() => pqrsApi.reabrir(data.id, justificacion));
+                      }}
                       className="flex items-center gap-1.5 rounded-md border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-60"
                     >
                       <RotateCcw className="h-4 w-4" /> Reabrir PQRS

@@ -17,6 +17,8 @@ class TipoInstrumento(models.TextChoices):
     BANCO_TERMINOLOGICO = "banco_terminologico", "Banco terminológico"
     MODELO_REQUISITOS = "modelo_requisitos", "Modelo de requisitos documentos electrónicos"
     DIAGNOSTICO = "diagnostico", "Diagnóstico integral de gestión documental"
+    PLAN_CONSERVACION = "plan_conservacion", "Plan de Conservación Documental"
+    PLAN_PRESERVACION = "plan_preservacion_digital", "Plan de Preservación Digital a Largo Plazo"
 
 
 class EstadoInstrumento(models.TextChoices):
@@ -26,13 +28,20 @@ class EstadoInstrumento(models.TextChoices):
     CONVALIDADO = "convalidado", "Convalidado"
     INSCRITO_RUSD = "inscrito_rusd", "Inscrito en RUSD"
     VIGENTE = "vigente", "Vigente"
+    REEMPLAZADO = "reemplazado", "Reemplazado por una versión posterior"
 
 
 class DisposicionFinal(models.TextChoices):
     CT = "CT", "Conservación total"
     S = "S", "Selección"
     E = "E", "Eliminación"
-    MD = "MD", "Microfilmación / digitalización"
+    MD = "MD", "Microfilmación / digitalización (histórico — es técnica, no disposición)"
+
+
+class TecnicaReproduccion(models.TextChoices):
+    NINGUNA = "", "Ninguna"
+    MICROFILMACION = "microfilmacion", "Microfilmación"
+    DIGITALIZACION = "digitalizacion", "Digitalización"
 
 
 class EtapaExpediente(models.TextChoices):
@@ -43,6 +52,7 @@ class EtapaExpediente(models.TextChoices):
 
 class EstadoExpediente(models.TextChoices):
     ABIERTO = "abierto", "Abierto"
+    PENDIENTE_CIERRE = "pendiente_cierre", "Pendiente de cierre o firma"
     CERRADO = "cerrado", "Cerrado"
 
 
@@ -62,6 +72,14 @@ class EstadoTransferencia(models.TextChoices):
     EJECUTADA = "ejecutada", "Ejecutada"
 
 
+class EstadoDisposicion(models.TextChoices):
+    PREPARADA = "preparada", "Preparada"
+    PUBLICADA = "publicada", "Publicada para observaciones"
+    SUSPENDIDA = "suspendida", "Suspendida"
+    APROBADA_COMITE = "aprobada_comite", "Aprobada por el Comité"
+    ACTA_FIRMADA = "acta_firmada", "Acta firmada"
+
+
 class TipoEventoGD(models.TextChoices):
     CREACION = "creacion", "Creación"
     CAMBIO_ESTADO = "cambio_estado", "Cambio de estado"
@@ -69,6 +87,8 @@ class TipoEventoGD(models.TextChoices):
     TRANSFERENCIA = "transferencia", "Transferencia"
     DISPOSICION = "disposicion", "Disposición"
     INSTRUMENTO = "instrumento", "Instrumento archivístico"
+    INDICE = "indice", "Índice electrónico"
+    COMUNICACION = "comunicacion", "Comunicación vinculada"
     OTRO = "otro", "Otro"
 
 
@@ -92,6 +112,13 @@ class InstrumentoArchivistico(models.Model):
     fecha_aprobacion_comite = models.DateField(null=True, blank=True)
     fecha_convalidacion = models.DateField(null=True, blank=True)
     codigo_rusd = models.CharField(max_length=100, blank=True, default="")
+    fecha_inscripcion_rusd = models.DateField(null=True, blank=True)
+    fecha_publicacion = models.DateField(null=True, blank=True)
+    version_anterior = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="versiones_siguientes"
+    )
+    vigente_desde = models.DateField(null=True, blank=True)
+    vigente_hasta = models.DateField(null=True, blank=True)
     b2_key = models.CharField(max_length=500, blank=True, default="")
     nombre_archivo = models.CharField(max_length=255, blank=True, default="")
     content_type = models.CharField(max_length=120, blank=True, default="")
@@ -135,6 +162,14 @@ class UnidadAdministrativa(models.Model):
         blank=True,
         related_name="unidades_administrativas_gd",
     )
+    parent = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="hijas"
+    )
+    tipo_nivel = models.CharField(
+        max_length=20,
+        choices=[("seccion", "Sección"), ("subseccion", "Subsección")],
+        default="seccion",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -157,7 +192,7 @@ class SerieDocumental(models.Model):
     )
     unidad = models.ForeignKey(
         UnidadAdministrativa,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="series",
         null=True,
         blank=True,
@@ -171,7 +206,7 @@ class SerieDocumental(models.Model):
     )
     parent = models.ForeignKey(
         "self",
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="subseries",
@@ -188,6 +223,10 @@ class SerieDocumental(models.Model):
         default=DisposicionFinal.CT,
     )
     procedimiento = models.TextField(blank=True, default="")
+    tecnica_reproduccion = models.CharField(
+        max_length=20, choices=TecnicaReproduccion.choices, blank=True, default=""
+    )
+    revisar_disposicion = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -258,6 +297,35 @@ class Expediente(models.Model):
     fecha_extrema_final = models.DateField(null=True, blank=True)
     folios = models.PositiveIntegerField(default=0)
     notas = models.TextField(blank=True, default="")
+    fecha_apertura = models.DateField(null=True, blank=True)
+    fecha_cierre = models.DateField(null=True, blank=True)
+    ubicacion = models.CharField(max_length=300, blank=True, default="")
+    caja = models.CharField(max_length=60, blank=True, default="")
+    carpeta = models.CharField(max_length=60, blank=True, default="")
+    metadatos = models.JSONField(default=dict, blank=True)
+    # Snapshot de la TRD vigente al cierre (no se modifica si la TRD cambia)
+    trd_instrumento = models.ForeignKey(
+        "InstrumentoArchivistico",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="expedientes_cerrados",
+    )
+    retencion_gestion_anios = models.PositiveSmallIntegerField(null=True, blank=True)
+    retencion_central_anios = models.PositiveSmallIntegerField(null=True, blank=True)
+    disposicion_final_snapshot = models.CharField(max_length=5, blank=True, default="")
+    fecha_elegibilidad_transferencia = models.DateField(null=True, blank=True)
+    fecha_elegibilidad_disposicion = models.DateField(null=True, blank=True)
+    fecha_transferencia_central = models.DateField(null=True, blank=True)
+    fecha_transferencia_historico = models.DateField(null=True, blank=True)
+    cerrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expedientes_gd_cerrados",
+    )
+    pendiente_clasificacion = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -285,7 +353,7 @@ class Expediente(models.Model):
 class DocumentoExpediente(models.Model):
     expediente = models.ForeignKey(
         Expediente,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="documentos",
     )
     entity = models.ForeignKey(
@@ -304,6 +372,16 @@ class DocumentoExpediente(models.Model):
     folio_inicio = models.PositiveIntegerField(null=True, blank=True)
     folio_fin = models.PositiveIntegerField(null=True, blank=True)
     fecha_documento = models.DateField(null=True, blank=True)
+    orden = models.PositiveIntegerField(default=0)
+    # Referencia (sin duplicar archivo) a anexos de otros módulos
+    storage_origen = models.CharField(
+        max_length=20,
+        choices=[("gd", "Gestión documental"), ("correspondencia", "Correspondencia"), ("pqrs", "PQRS")],
+        default="gd",
+    )
+    origen_tipo = models.CharField(max_length=30, blank=True, default="")
+    origen_id = models.PositiveIntegerField(null=True, blank=True)
+    soporte_fisico = models.BooleanField(default=False)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -315,7 +393,7 @@ class DocumentoExpediente(models.Model):
 
     class Meta:
         db_table = "gd_documentos_expediente"
-        ordering = ["-created_at"]
+        ordering = ["orden", "id"]
         indexes = [models.Index(fields=["entity", "expediente"])]
 
     def __str__(self) -> str:
@@ -376,6 +454,9 @@ class Transferencia(models.Model):
     )
     acta = models.CharField(max_length=100, blank=True, default="")
     b2_key_acta = models.CharField(max_length=500, blank=True, default="")
+    nombre_acta = models.CharField(max_length=255, blank=True, default="")
+    entregado_por = models.CharField(max_length=250, blank=True, default="")
+    recibido_por = models.CharField(max_length=250, blank=True, default="")
     notas = models.TextField(blank=True, default="")
     expedientes = models.ManyToManyField(Expediente, related_name="transferencias")
     created_by = models.ForeignKey(
@@ -408,6 +489,27 @@ class Disposicion(models.Model):
     acta = models.CharField(max_length=100, blank=True, default="")
     b2_key_acta = models.CharField(max_length=500, blank=True, default="")
     notas = models.TextField(blank=True, default="")
+    estado = models.CharField(
+        max_length=20, choices=EstadoDisposicion.choices, default=EstadoDisposicion.PREPARADA
+    )
+    codigo_rusd = models.CharField(max_length=100, blank=True, default="")
+    trd_instrumento = models.ForeignKey(
+        "InstrumentoArchivistico",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="disposiciones",
+    )
+    b2_key_inventario = models.CharField(max_length=500, blank=True, default="")
+    fecha_publicacion_inicio = models.DateField(null=True, blank=True)
+    fecha_publicacion_fin = models.DateField(null=True, blank=True)
+    observaciones_ciudadanas = models.JSONField(default=list, blank=True)
+    conceptos_tecnicos = models.JSONField(default=list, blank=True)
+    suspendida_motivo = models.TextField(blank=True, default="")
+    fecha_aprobacion_comite = models.DateField(null=True, blank=True)
+    acta_comite = models.CharField(max_length=100, blank=True, default="")
+    b2_key_acta_firmada = models.CharField(max_length=500, blank=True, default="")
+    evidencias = models.JSONField(default=list, blank=True)
     expedientes = models.ManyToManyField(Expediente, related_name="disposiciones")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -452,3 +554,49 @@ class EventoGD(models.Model):
 
     def __str__(self) -> str:
         return f"{self.tipo} @ {self.created_at}"
+
+
+class IndiceElectronico(models.Model):
+    """Índice electrónico del expediente (provisional hasta el cierre)."""
+
+    entity = models.ForeignKey(
+        "entities.Entity", on_delete=models.CASCADE, related_name="indices_electronicos_gd"
+    )
+    expediente = models.ForeignKey(
+        Expediente, on_delete=models.PROTECT, related_name="indices"
+    )
+    version = models.PositiveSmallIntegerField(default=1)
+    es_definitivo = models.BooleanField(default=False)
+    items = models.JSONField(default=list)
+    hash_indice = models.CharField(max_length=64, blank=True, default="")
+    generado_at = models.DateTimeField(auto_now=True)
+    firmado = models.BooleanField(default=False)
+    firma_referencia = models.CharField(max_length=300, blank=True, default="")
+    b2_key_firmado = models.CharField(max_length=500, blank=True, default="")
+    nombre_firmado = models.CharField(max_length=255, blank=True, default="")
+    firmado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    fecha_firma = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "gd_indices_electronicos"
+        ordering = ["-version"]
+
+
+class PlanTransferenciaAnual(models.Model):
+    entity = models.ForeignKey(
+        "entities.Entity", on_delete=models.CASCADE, related_name="planes_transferencia_gd"
+    )
+    anio = models.PositiveSmallIntegerField()
+    notas = models.TextField(blank=True, default="")
+    expedientes = models.ManyToManyField(Expediente, related_name="planes_transferencia", blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "gd_plan_transferencia_anual"
+        unique_together = (("entity", "anio"),)
+        ordering = ["-anio"]

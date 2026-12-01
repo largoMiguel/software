@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     DisposicionViewSet,
+    PlanTransferenciaViewSet,
     ExpedienteViewSet,
     FuidViewSet,
     GestionDocumentalExportViewSet,
@@ -23,5 +24,6 @@ router.register("gestion-documental/expedientes", ExpedienteViewSet, basename="g
 router.register("gestion-documental/fuid", FuidViewSet, basename="gd-fuid")
 router.register("gestion-documental/transferencias", TransferenciaViewSet, basename="gd-transferencias")
 router.register("gestion-documental/disposiciones", DisposicionViewSet, basename="gd-disposiciones")
+router.register("gestion-documental/plan-transferencias", PlanTransferenciaViewSet, basename="gd-plan-transferencias")
 
 urlpatterns = router.urls

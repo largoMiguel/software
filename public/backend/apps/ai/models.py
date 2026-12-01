@@ -125,6 +125,7 @@ class AIAlert(models.Model):
     class AlertType(models.TextChoices):
         PQRS_SLA_RISK = "pqrs_sla_risk", "PQRS riesgo SLA"
         PQRS_DUPLICATE = "pqrs_duplicate", "PQRS duplicada"
+        CORRESPONDENCIA_VENCIMIENTO = "corr_vencimiento", "Correspondencia por vencer"
         PDM_ANOMALY = "pdm_anomaly", "PDM anomalía"
         PDM_FORECAST = "pdm_forecast", "PDM pronóstico"
         INSIGHT = "insight", "Insight IA"
