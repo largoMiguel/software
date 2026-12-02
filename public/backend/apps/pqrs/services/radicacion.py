@@ -62,6 +62,7 @@ def radicar_pqrs_central(
     idempotency_key: str | None = None,
     ia: bool = False,
     sugerencia_ia: dict | None = None,
+    acuerdo: dict | None = None,
 ) -> Correspondencia:
     """Radica la solicitud en Correspondencia y devuelve el radicado oficial."""
     from apps.correspondencia.services import NATURALEZA_TERMINO_LEGAL
@@ -96,9 +97,61 @@ def radicar_pqrs_central(
         "clasificacion_validada": not ia,
         "sugerencia_ia": sugerencia_ia or ({"tipo_solicitud": tipo} if ia else {}),
     }
+    # Campos del Acuerdo 001/2024 capturados en el formulario único de radicación.
+    a = acuerdo or {}
+    for k in (
+        "forma_documental", "naturaleza", "actuaciones_requeridas", "requiere_respuesta",
+        "justificacion_sin_respuesta", "tipo_termino", "dias_habiles_respuesta",
+        "contingencia", "contingencia_nota", "remitente_dependencia",
+    ):
+        v = a.get(k)
+        if v not in (None, "", []):
+            data[k] = v
+    if a.get("fecha_recepcion"):
+        data["fecha_recepcion"] = a["fecha_recepcion"]
+    if a.get("anonimo") is not None:
+        data["anonimo"] = bool(a["anonimo"])
     return corr_svc.radicar_comunicacion(
         entity=entity, user=user, data=data, idempotency_key=idempotency_key
     )
+
+
+def parse_acuerdo(request_data) -> dict:
+    """Extrae del request (JSON o multipart) los campos del Acuerdo; ignora lo inválido."""
+    from django.utils.dateparse import parse_datetime
+
+    def _get(k):
+        return request_data.get(k)
+
+    def _bool(v):
+        return str(v).lower() in {"1", "true", "si", "sí", "on"}
+
+    out: dict = {}
+    for k in ("forma_documental", "naturaleza", "requiere_respuesta", "justificacion_sin_respuesta",
+              "tipo_termino", "contingencia_nota", "remitente_dependencia"):
+        v = _get(k)
+        if v not in (None, ""):
+            out[k] = str(v)
+    if hasattr(request_data, "getlist"):
+        acts = request_data.getlist("actuaciones_requeridas") or request_data.getlist("actuaciones_requeridas[]")
+    else:
+        acts = request_data.get("actuaciones_requeridas") or []
+    if acts:
+        out["actuaciones_requeridas"] = [str(a) for a in acts]
+    if _get("dias_habiles_respuesta") not in (None, ""):
+        try:
+            out["dias_habiles_respuesta"] = int(_get("dias_habiles_respuesta"))
+        except (TypeError, ValueError):
+            pass
+    if _get("contingencia") is not None:
+        out["contingencia"] = _bool(_get("contingencia"))
+    if _get("anonimo") is not None:
+        out["anonimo"] = _bool(_get("anonimo"))
+    if _get("fecha_recepcion"):
+        dt = parse_datetime(str(_get("fecha_recepcion")))
+        if dt:
+            out["fecha_recepcion"] = dt
+    return out
 
 
 def log_actuacion(pqrs, actor, accion: str, detalle: dict | None = None) -> None:
@@ -195,3 +248,55 @@ def sincronizar_delegacion(pqrs, actor, usuarios, justificacion: str = "") -> No
     }:
         forzar_estado(pqrs, actor, EstadoCorrespondencia.ASIGNADA, justificacion)
     log_actuacion(pqrs, actor, "delegacion", {"usuarios": [u.id for u in usuarios]})
+
+
+MEDIO_RESPUESTA_A_CANAL = {"email": "correo", "correo": "correo", "fisico": "fisico", "presencial": "presencial"}
+TIPO_RESPUESTA_A_RELACION = {
+    "parcial": "respuesta_parcial",
+    "definitiva": "respuesta_definitiva",
+    "complementaria": "respuesta_complementaria",
+}
+
+
+def radicar_salida_pqrs(pqrs, respuesta, user, *, enviada_por_correo: bool, firma_referencia: str = ""):
+    """La respuesta de una PQRS genera el radicado oficial de SALIDA, lo relaciona con la entrada
+    y registra el envío (Acuerdo 001/2024, arts. 4.1.3 y 4.2.7). Idempotente por respuesta."""
+    from apps.correspondencia.models import EstadoEnvio, MedioEnvio
+
+    corr = pqrs.correspondencia
+    if not corr or corr.estado == EstadoCorrespondencia.ANULADA:
+        return None
+    if respuesta.correspondencia_salida_id:
+        return respuesta.correspondencia_salida
+    firma = (firma_referencia or "").strip() or (
+        f"Respuesta emitida desde la plataforma por {getattr(user, 'email', 'usuario autenticado')}"
+    )
+    salida = corr_svc.radicar_salida(
+        corr,
+        entity=pqrs.entity,
+        user=user,
+        data={
+            "canal": MEDIO_RESPUESTA_A_CANAL.get((pqrs.medio_respuesta or "").lower(), "otro"),
+            "firmado": True,
+            "firma_referencia": firma,
+            "asunto": f"Respuesta a {pqrs.numero_radicado}: {pqrs.asunto}"[:500],
+            "descripcion": (respuesta.texto or "")[:4000],
+            "contacto_email": pqrs.email_ciudadano or "",
+            "contacto_direccion": pqrs.direccion_ciudadano or "",
+            "omitir_contacto": True,
+            "requiere_respuesta": "no",
+            "justificacion_sin_respuesta": "Salida oficial (respuesta a PQRS)",
+            "secretaria": corr.secretaria,
+        },
+        tipo_relacion=TIPO_RESPUESTA_A_RELACION.get(respuesta.tipo, "respuesta_definitiva"),
+    )
+    respuesta.correspondencia_salida = salida
+    respuesta.save(update_fields=["correspondencia_salida"])
+    if enviada_por_correo:
+        envio = salida.envios.first()
+        if envio and envio.estado == EstadoEnvio.PENDIENTE:
+            corr_svc.registrar_envio(
+                envio, medio=MedioEnvio.CORREO_ELECTRONICO, actor=user,
+                observaciones="Envío por correo desde la gestión de la solicitud",
+            )
+    return salida

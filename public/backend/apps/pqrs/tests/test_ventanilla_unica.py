@@ -187,3 +187,55 @@ class MigracionModulosTests(TestCase):
         self.assertEqual(mod._convertir(["correspondencia"]), ["ventanilla_unica"])
         self.assertIsNone(mod._convertir(["pdm"]))
         self.assertIsNone(mod._convertir([]))
+
+
+class FormularioUnicoTests(Base):
+    def _crear(self, **extra):
+        data = {
+            "tipo_solicitud": "otro", "asunto": "Oficio recibido", "descripcion": "Texto",
+            "canal_llegada": "presencial", "nombre_ciudadano": "Alcaldía vecina",
+            "medio_respuesta": "email", "email_ciudadano": "v@x.gov.co",
+            "naturaleza": "requerimiento_institucional", "forma_documental": "oficio",
+            "actuaciones_requeridas": ["respuesta", "conocimiento"],
+            "requiere_respuesta": "si", "tipo_termino": "administrativo", "dias_habiles_respuesta": 5,
+        }
+        data.update(extra)
+        return self.api(self.admin).post("/api/v1/pqrs/", data, format="json")
+
+    def test_entrada_institucional_usa_flujo_pqrs_con_campos_del_acuerdo(self):
+        r = self._crear()
+        self.assertEqual(r.status_code, 201, r.content)
+        p = PQRS.objects.get(pk=r.json()["id"])
+        c = p.correspondencia
+        self.assertEqual(c.naturaleza, "requerimiento_institucional")
+        self.assertEqual(c.forma_documental, "oficio")
+        self.assertEqual(c.tipo_termino, "administrativo")
+        self.assertEqual(c.dias_habiles_respuesta, 5)
+        self.assertEqual(sorted(c.actuaciones_requeridas), ["conocimiento", "respuesta"])
+        self.assertEqual(p.dias_respuesta, 5)
+
+    def test_sin_termino(self):
+        r = self._crear(tipo_termino="sin_termino", requiere_respuesta="pendiente", naturaleza="invitacion")
+        self.assertEqual(r.status_code, 201, r.content)
+        p = PQRS.objects.get(pk=r.json()["id"])
+        self.assertIsNone(p.correspondencia.fecha_vencimiento)
+
+    def test_responder_radica_salida_relaciona_y_registra_envio(self):
+        p = self.nueva_pqrs()
+        p.assigned_secretarias.add(self.sec)
+        PQRS.objects.filter(pk=p.pk).update(assigned_to=self.sec, medio_respuesta="email", email_ciudadano="c@x.com")
+        r = self.api(self.admin).post(
+            f"/api/v1/pqrs/{p.id}/responder/", {"respuesta": "Respuesta de fondo", "enviar_email": False}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        p.refresh_from_db()
+        resp = p.respuestas.get()
+        salida = resp.correspondencia_salida
+        self.assertTrue(salida.numero_radicado.startswith("S-"))
+        self.assertTrue(p.correspondencia.relaciones_salientes.filter(destino=salida).exists())
+        self.assertEqual(salida.envios.count(), 1)
+        self.assertEqual(p.correspondencia.estado, "respondida")
+        # historial único: sin duplicar eventos por la misma acción
+        hist = self.api(self.admin).get(f"/api/v1/correspondencia/{p.correspondencia_id}/").json()["historial"]
+        tipos = [h["tipo"] for h in hist]
+        self.assertEqual(tipos.count("creacion"), 1)

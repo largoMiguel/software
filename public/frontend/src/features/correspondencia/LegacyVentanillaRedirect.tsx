@@ -22,7 +22,7 @@ export function legacyTarget(pathname: string, search: string): string {
   if (!a) {
     const id = q.get("id");
     if (id && /^\d+$/.test(id)) return `/ventanilla/pqrs/${id}`;
-    if (q.get("nueva") === "1") return "/ventanilla/pqrs/nueva";
+    if (q.get("nueva") === "1") return "/ventanilla/radicar";
     return "/ventanilla/resumen";
   }
   if (a === "solicitudes") {
@@ -34,7 +34,7 @@ export function legacyTarget(pathname: string, search: string): string {
     if (contratista) out.set("funcionario", contratista);
     return `/ventanilla?${out.toString()}`;
   }
-  if (a === "nueva") return "/ventanilla/pqrs/nueva";
+  if (a === "nueva") return "/ventanilla/radicar";
   if (a === "informes") return "/ventanilla/informes";
   if (b === "editar") return `/ventanilla/pqrs/${a}/editar`;
   return `/ventanilla/pqrs/${a}`;

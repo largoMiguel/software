@@ -443,6 +443,7 @@ class ResponderSerializer(serializers.Serializer):
     tipo = serializers.ChoiceField(
         choices=["parcial", "definitiva", "complementaria"], required=False
     )
+    firma_referencia = serializers.CharField(required=False, allow_blank=True, max_length=300)
     enviar_email = serializers.BooleanField(required=False, default=False)
     email_destino = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 

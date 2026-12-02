@@ -4,12 +4,10 @@ import {
   X,
   Send,
   AlertTriangle,
-  History,
   ThumbsDown,
   Pencil,
   Briefcase,
   Paperclip,
-  Lock,
   RotateCcw,
   Eye,
   Download,
@@ -27,8 +25,6 @@ import {
   pqrsApi,
   type PQRS,
   type PQRSCorreoItem,
-  TIPO_SOLICITUD_LABEL,
-  ESTADO_LABEL,
   MAX_FILE_SIZE_MB,
 } from "@/core/api/pqrs";
 import { openAuthenticatedFile, downloadAuthenticatedFile } from "@/core/api/client";
@@ -62,9 +58,12 @@ function formatBytes(bytes?: number): string {
  */
 export default function PqrsGestionPanel({
   pqrsId,
+  seccion,
   onChanged,
 }: {
   pqrsId: number;
+  /** Sección visible (la controla la pestaña del detalle del radicado). */
+  seccion: "detalle" | "gestion" | "correos" | "firma";
   /** Se invoca tras cualquier cambio para que el radicado se vuelva a consultar. */
   onChanged?: () => void;
 }) {
@@ -76,7 +75,6 @@ export default function PqrsGestionPanel({
   const [secretarias, setSecretarias] = useState<Secretaria[]>([]);
   const [contratistas, setContratistas] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"detalle" | "correos" | "firma" | "historial">("detalle");
 
   const [respuesta, setRespuesta] = useState("");
   const [archivo, setArchivo] = useState<File | null>(null);
@@ -229,16 +227,6 @@ export default function PqrsGestionPanel({
     [data],
   );
 
-  const correoAlertaActiva = useMemo(() => {
-    if (!data?.correos?.length) return false;
-    const correosCiudadano = data.correos.filter(
-      (c) => c.tipo === "radicacion" || c.tipo === "respuesta",
-    );
-    if (!correosCiudadano.length) return false;
-    const latestPorEmail = latestEstadoPorEmail(correosCiudadano);
-    return data.correo_alerta ?? tieneCorreoAlertaActiva(latestPorEmail);
-  }, [data]);
-
   async function handleAction(fn: () => Promise<PQRS>) {
     setBusy(true);
     setErr(null);
@@ -266,106 +254,107 @@ export default function PqrsGestionPanel({
     return <PqrsLoading label="Cargando PQRS…" />;
   }
 
+  const contacto = data && !esAnonima && (
+    <div className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+      <Info label="Teléfono" value={data.telefono_ciudadano} />
+      <Info label="Tipo de persona" value={data.tipo_persona} />
+      <Info label="Tipo de documento" value={data.tipo_identificacion} />
+      <Info label="Canal de respuesta" value={data.medio_respuesta} />
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#1c2536] px-5 py-3 text-white shadow-sm">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold">Solicitud ciudadana</span>
-            {esAnonima && !loading && (
-              <span className="inline-flex items-center gap-1 rounded bg-slate-600 px-1.5 py-0.5 text-[0.65rem] font-medium">
-                <Lock className="h-3 w-3" /> Anónima
+      {seccion === "detalle" && !loading && data && (
+        <div className="space-y-4">
+          {contacto}
+                  {data.respuestas && data.respuestas.length > 0 && (
+            <div className="mt-3">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-500">
+                Historial de respuestas ({data.respuestas.length})
               </span>
-            )}
-            {data && (
-              <>
-                <span className="text-white/80">{TIPO_SOLICITUD_LABEL[data.tipo_solicitud]}</span>
-                {data.radicado_historico && data.radicado_historico !== data.numero_radicado && (
-                  <span className="text-xs text-white/70" title="Identificador anterior a la radicación central">
-                    ID histórico: {data.radicado_historico}
-                  </span>
-                )}
-                <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${ESTADO_LABEL[data.estado].color}`}>
-                  {ESTADO_LABEL[data.estado].label}
-                </span>
-              </>
-            )}
-          </div>
-          {canAdmin && data && !estadoFinal && (
-            <Link
-              to={`/ventanilla/pqrs/${data.id}/editar`}
-              className="flex items-center gap-1.5 rounded-[0.3rem] border border-white/30 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
-            >
-              <Pencil className="h-3.5 w-3.5" /> Editar solicitud
-            </Link>
+              <ol className="space-y-1.5">
+                {data.respuestas.map((r) => (
+                  <li key={r.id} className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <strong className="text-slate-700">{r.tipo_label}</strong>
+                      {formatFechaHoraCO(r.fecha_respuesta, "")}
+                      {r.registrada_por_nombre && <span>· {r.registrada_por_nombre}</span>}
+                      {r.reemplazada_por_reapertura && (
+                        <span className="rounded bg-amber-100 px-1.5 text-amber-800">Anterior a reapertura</span>
+                      )}
+                      {r.salida_radicado && <span>· Salida {r.salida_radicado}</span>}
+                    </div>
+                    {r.texto && <p className="mt-1 whitespace-pre-wrap text-slate-700">{r.texto}</p>}
+                    {r.archivo_url && (
+                      <a href={r.archivo_url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0e7490] hover:underline">
+                        Ver archivo de respuesta
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+                  {data.archivos && data.archivos.length > 0 && (
+            <div className="mt-3">
+              <span className="block text-xs font-semibold text-slate-500 mb-1.5">
+                Archivos adjuntos ({data.archivos.filter((x) => !x.retirado).length})
+              </span>
+              <div className="flex flex-col gap-1.5">
+                {data.archivos.map((a) => (a.retirado ? (
+                  <div key={a.id} className="rounded-md border border-dashed border-slate-300 px-3 py-1.5 text-xs text-slate-500">
+                    <span className="line-through">{a.nombre}</span> — retirado: {a.retirado_motivo}
+                  </div>
+                ) : (
+                  <div
+                    key={a.id}
+                    className="flex items-center gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm"
+                  >
+                    <Paperclip className="h-4 w-4 flex-shrink-0 text-[#3eafd4]" />
+                    <span className="flex-1 truncate font-medium text-slate-800">
+                      {a.nombre}
+                    </span>
+                    <span className="text-xs text-slate-500">{formatBytes(a.size)}</span>
+                    {a.url && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => abrirArchivo(a.url!)}
+                          className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-[#0e7490]"
+                          title="Ver"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => descargarArchivo(a.url!, a.nombre)}
+                          className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-[#0e7490]"
+                          title="Descargar"
+                        >
+                          <Download className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )))}
+              </div>
+            </div>
           )}
         </div>
+      )}
 
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-6">
-            <div className="flex gap-3">
-              <TabBtn active={tab === "detalle"} onClick={() => setTab("detalle")}>
-                Detalle
-              </TabBtn>
-              <TabBtn active={tab === "correos"} onClick={() => setTab("correos")}>
-                <Mail className="inline h-3.5 w-3.5 mr-1" />
-                Correos
-                {correoAlertaActiva && (
-                  <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-red-500" title="Requiere atención" />
-                )}
-              </TabBtn>
-              {canEditFirma && (
-                <TabBtn active={tab === "firma"} onClick={() => setTab("firma")}>
-                  Firma
-                </TabBtn>
-              )}
-              <TabBtn active={tab === "historial"} onClick={() => setTab("historial")}>
-                <History className="inline h-3.5 w-3.5 mr-1" /> Historial
-              </TabBtn>
+      {seccion === "gestion" && !loading && data && (
+        <div className="space-y-5">
+          {canAdmin && data && !estadoFinal && (
+            <div className="flex justify-end">
+              <Link
+                to={`/ventanilla/pqrs/${data.id}/editar`}
+                className="flex items-center gap-1.5 rounded-[0.3rem] border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Editar solicitud
+              </Link>
             </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            {loading && <div className="text-slate-500">Cargando…</div>}
-
-            {!loading && data && tab === "detalle" && (
-              <div className="space-y-5">
-                {/* Solicitante */}
-                <section>
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 border-b border-slate-200 pb-1.5 mb-3">
-                    Solicitante
-                  </h3>
-                  {esAnonima ? (
-                    <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
-                      <Lock className="h-4 w-4" />
-                      <span>
-                        El ciudadano radicó esta PQRS de forma <strong>anónima</strong>. No se
-                        registraron datos de identificación.
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-3 text-sm">
-                      <Info label="Nombre" value={data.nombre_ciudadano} />
-                      <Info label="Documento" value={data.cedula_ciudadano} />
-                      <Info label="Email" value={data.email_ciudadano} />
-                      <Info label="Teléfono" value={data.telefono_ciudadano} />
-                      <Info label="Dirección" value={data.direccion_ciudadano} />
-                      <Info label="Canal de respuesta" value={data.medio_respuesta} />
-                    </div>
-                  )}
-                </section>
-
-                {/* Solicitud */}
-                <section>
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 border-b border-slate-200 pb-1.5 mb-3">
-                    Solicitud
-                  </h3>
-                  <>
-                      <Info label="Asunto" value={data.asunto} />
-                      <div className="mt-2">
-                        <span className="block text-xs font-semibold text-slate-500 mb-1">Descripción</span>
-                        <p className="text-sm text-slate-700 whitespace-pre-wrap">{data.descripcion}</p>
-                      </div>
-                    </>
+          )}
                   <div className="mt-3">
                     <span className="block text-xs font-semibold text-slate-500 mb-1.5">
                       Dependencias asignadas
@@ -391,88 +380,6 @@ export default function PqrsGestionPanel({
                       <span className="text-sm text-amber-700 font-medium">Sin asignar</span>
                     )}
                   </div>
-                  <div className="mt-2 text-sm">
-                    <Info
-                      label="Fecha de solicitud"
-                      value={formatFechaHoraCO(data.fecha_solicitud, "") || null}
-                    />
-                  </div>
-                  {data.respuestas && data.respuestas.length > 0 && (
-                    <div className="mt-3">
-                      <span className="mb-1.5 block text-xs font-semibold text-slate-500">
-                        Historial de respuestas ({data.respuestas.length})
-                      </span>
-                      <ol className="space-y-1.5">
-                        {data.respuestas.map((r) => (
-                          <li key={r.id} className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                              <strong className="text-slate-700">{r.tipo_label}</strong>
-                              {formatFechaHoraCO(r.fecha_respuesta, "")}
-                              {r.registrada_por_nombre && <span>· {r.registrada_por_nombre}</span>}
-                              {r.reemplazada_por_reapertura && (
-                                <span className="rounded bg-amber-100 px-1.5 text-amber-800">Anterior a reapertura</span>
-                              )}
-                              {r.salida_radicado && <span>· Salida {r.salida_radicado}</span>}
-                            </div>
-                            {r.texto && <p className="mt-1 whitespace-pre-wrap text-slate-700">{r.texto}</p>}
-                            {r.archivo_url && (
-                              <a href={r.archivo_url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0e7490] hover:underline">
-                                Ver archivo de respuesta
-                              </a>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  )}
-                  {data.archivos && data.archivos.length > 0 && (
-                    <div className="mt-3">
-                      <span className="block text-xs font-semibold text-slate-500 mb-1.5">
-                        Archivos adjuntos ({data.archivos.filter((x) => !x.retirado).length})
-                      </span>
-                      <div className="flex flex-col gap-1.5">
-                        {data.archivos.map((a) => (a.retirado ? (
-                          <div key={a.id} className="rounded-md border border-dashed border-slate-300 px-3 py-1.5 text-xs text-slate-500">
-                            <span className="line-through">{a.nombre}</span> — retirado: {a.retirado_motivo}
-                          </div>
-                        ) : (
-                          <div
-                            key={a.id}
-                            className="flex items-center gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm"
-                          >
-                            <Paperclip className="h-4 w-4 flex-shrink-0 text-[#3eafd4]" />
-                            <span className="flex-1 truncate font-medium text-slate-800">
-                              {a.nombre}
-                            </span>
-                            <span className="text-xs text-slate-500">{formatBytes(a.size)}</span>
-                            {a.url && (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  onClick={() => abrirArchivo(a.url!)}
-                                  className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-[#0e7490]"
-                                  title="Ver"
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => descargarArchivo(a.url!, a.nombre)}
-                                  className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-[#0e7490]"
-                                  title="Descargar"
-                                >
-                                  <Download className="h-4 w-4" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )))}
-                      </div>
-                    </div>
-                  )}
-
-
-                </section>
-
                 {/* Asignar / Reasignar */}
                 {canAdmin && !estadoFinal && (
                   <PQRSAssignmentPanel
@@ -507,33 +414,6 @@ export default function PqrsGestionPanel({
                       handleAction(() => pqrsApi.asignarUsuario(data.id, ids, justificacion))
                     }
                   />
-                )}
-
-                {/* Respuesta existente */}
-                {data.respuesta && (
-                  <section>
-                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 border-b border-slate-200 pb-1.5 mb-3">
-                      Respuesta
-                    </h3>
-                    <p className="text-sm text-slate-700 whitespace-pre-wrap">{data.respuesta}</p>
-                    {data.archivo_respuesta_url && (
-                      <div className="mt-2 flex items-center gap-2">
-                        <button
-                          onClick={() => abrirArchivo(data.archivo_respuesta_url!)}
-                          className="inline-flex items-center gap-1.5 text-sm text-[#0e7490] hover:underline"
-                        >
-                          <Eye className="h-4 w-4" /> Ver
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => descargarArchivo(data.archivo_respuesta_url!, "respuesta")}
-                          className="inline-flex items-center gap-1.5 text-sm text-[#0e7490] hover:underline"
-                        >
-                          <Download className="h-4 w-4" /> Descargar
-                        </button>
-                      </div>
-                    )}
-                  </section>
                 )}
 
                 {/* Responder (admin o secretario asignado) */}
@@ -850,10 +730,12 @@ export default function PqrsGestionPanel({
                     {err}
                   </div>
                 )}
-              </div>
-            )}
 
-            {!loading && data && tab === "correos" && (() => {
+        </div>
+      )}
+
+      {loading && <div className="text-slate-500">Cargando…</div>}
+            {!loading && data && seccion === "correos" && (() => {
               const correos = data.correos || [];
               const correosCiudadano = correos.filter(
                 (c) => c.tipo === "radicacion" || c.tipo === "respuesta",
@@ -1009,94 +891,14 @@ export default function PqrsGestionPanel({
               );
             })()}
 
-            {!loading && canEditFirma && tab === "firma" && (
+            {!loading && canEditFirma && seccion === "firma" && (
               <EmailFirmaPanel variant="tab" />
             )}
 
-            {!loading && data && tab === "historial" && (
-              <div className="space-y-3">
-                {(data.auditoria || []).length === 0 && (
-                  <div className="text-sm text-slate-500">Sin movimientos.</div>
-                )}
-                {(data.auditoria || []).map((a) => {
-                  const nombre =
-                    a.usuario_anterior_nombre ||
-                    a.usuario_nuevo_nombre ||
-                    a.usuario_anterior_email ||
-                    a.usuario_nuevo_email ||
-                    "—";
-                  return (
-                    <div
-                      key={a.id}
-                      className="rounded-lg border border-slate-200 bg-white p-3 text-sm"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-                          {a.accion === "rechazo" && (
-                            <ThumbsDown className="h-3.5 w-3.5 text-red-600" />
-                          )}
-                          {a.accion === "edicion" && (
-                            <Pencil className="h-3.5 w-3.5 text-blue-500" />
-                          )}
-                          {ACCION_AUDITORIA_LABEL[a.accion] || a.accion}
-                        </span>
-                        <span className="text-xs text-slate-500">
-                          {formatFechaHoraCO(a.fecha_asignacion, "")}
-                        </span>
-                      </div>
-                      {(a.secretaria_anterior_nombre || a.secretaria_nueva_nombre) && (
-                        <div className="mt-1 text-xs text-slate-600">
-                          {a.secretaria_anterior_nombre && (
-                            <>
-                              De <strong>{a.secretaria_anterior_nombre}</strong>{" "}
-                            </>
-                          )}
-                          {a.secretaria_nueva_nombre && (
-                            <>
-                              → <strong>{a.secretaria_nueva_nombre}</strong>
-                            </>
-                          )}
-                        </div>
-                      )}
-                      <div className="text-xs text-slate-500">por {nombre}</div>
-                      {a.justificacion && (
-                        <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700 whitespace-pre-wrap">
-                          {a.justificacion}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
     </div>
   );
 }
 
-function TabBtn({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`border-b-2 px-2 py-2.5 text-sm transition-colors ${
-        active
-          ? "border-[#3eafd4] text-[#0e7490] font-semibold"
-          : "border-transparent text-slate-500 hover:text-slate-700"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
 
 function Info({ label, value }: { label: string; value: string | null | undefined }) {
   return (
@@ -1125,16 +927,6 @@ const TIPO_CORREO_LABEL: Record<string, string> = {
   asignacion: "Asignación",
 };
 
-const ACCION_AUDITORIA_LABEL: Record<string, string> = {
-  asignacion: "Asignación",
-  reasignacion: "Reasignación",
-  rechazo: "Rechazo de asignación",
-  respuesta: "Respuesta",
-  reapertura: "Reapertura",
-  edicion: "Edición de datos",
-  delegacion_usuario: "Delegación a contratista",
-  creacion_ia: "Radicación",
-};
 
 function estadoCorreoBadge(estado: string) {
   const cfg = CORREO_ESTADO_LABEL[estado] || CORREO_ESTADO_LABEL.pendiente;

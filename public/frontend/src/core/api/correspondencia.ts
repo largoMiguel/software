@@ -150,6 +150,16 @@ export interface CorrespondenciaDetail extends CorrespondenciaListItem {
   envios: Envio[];
   anulacion: Anulacion | null;
   relaciones: { salientes: Relacion[]; entrantes: Relacion[] };
+  /** Línea de tiempo única (eventos del radicado + auditoría PQRS no reflejada). */
+  historial: {
+    fecha: string;
+    tipo: string;
+    accion: string | null;
+    actor: string | null;
+    texto: string;
+    detalle: Record<string, unknown>;
+    origen: "radicado" | "pqrs";
+  }[];
 }
 
 export interface CorrespondenciaStats {

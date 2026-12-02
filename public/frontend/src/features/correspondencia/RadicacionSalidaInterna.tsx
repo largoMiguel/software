@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { CloudUpload, File as FileIcon, XCircle } from "lucide-react";
 import {
-  ACTUACION_OPTIONS,
   CANAL_OPTIONS,
   FORMA_DOCUMENTAL_OPTIONS,
   MAX_ARCHIVOS_CORRESPONDENCIA,
   MAX_FILE_SIZE_MB_CORR,
-  NATURALEZA_OPTIONS,
-  RESPUESTA_OPTIONS,
-  TIPO_TERMINO_OPTIONS,
   correspondenciaApi,
   type CorrespondenciaWritePayload,
   type Sentido,
@@ -20,16 +16,16 @@ import { gestionDocumentalApi, type UnidadAdministrativa } from "@/core/api/gest
 
 const input = "w-full rounded-[0.3rem] border border-slate-300 px-3 py-2";
 
-/** Radicación oficial (Ventanilla Única): entrada, salida o interna. */
-export default function CorrespondenciaFormModal({
-  defaultSentido,
-  onClose,
+/** Formulario de SALIDA e INTERNA (la entrada usa el formulario PQRS del mismo flujo). */
+export default function RadicacionSalidaInterna({
+  sentido,
   onCreated,
 }: {
-  defaultSentido: Sentido;
-  onClose: () => void;
-  onCreated?: (id: number) => void;
+  sentido: "salida" | "interna";
+  onCreated: (id: number) => void;
 }) {
+  const onClose = () => window.history.back();
+  const defaultSentido: Sentido = sentido;
   const user = useAuthStore((s) => s.user);
   const [secretarias, setSecretarias] = useState<Secretaria[]>([]);
   const [unidades, setUnidades] = useState<UnidadAdministrativa[]>([]);
@@ -40,7 +36,7 @@ export default function CorrespondenciaFormModal({
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<CorrespondenciaWritePayload>({
     sentido: defaultSentido,
-    canal: defaultSentido === "entrada" ? "presencial" : "correo",
+    canal: "correo",
     naturaleza: "",
     forma_documental: "oficio",
     actuaciones_requeridas: ["respuesta"],
@@ -91,11 +87,6 @@ export default function CorrespondenciaFormModal({
     setArchivos((prev) => prev.filter((_, i) => i !== index));
   }
 
-  function toggleActuacion(value: string) {
-    const cur = form.actuaciones_requeridas ?? [];
-    set("actuaciones_requeridas", cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]);
-  }
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -122,33 +113,14 @@ export default function CorrespondenciaFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-10">
-      <div className="w-full max-w-3xl rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
-          <div>
-            <h2 className="text-lg font-semibold text-[#111827]">Nueva radicación</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              El número se asigna automáticamente (consecutivo anual por entidad) y no puede modificarse.
-            </p>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700">
-            ✕
-          </button>
-        </div>
+    <div className="w-full">
+      <div className="w-full rounded-xl border border-slate-200 bg-white shadow-sm">
         <form onSubmit={submit} className="space-y-4 px-5 py-4">
           {error && (
             <div className="rounded-[0.3rem] border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-sm">
-              <span className="mb-1 block text-slate-600">Sentido</span>
-              <select value={form.sentido} onChange={(e) => set("sentido", e.target.value as Sentido)} className={input}>
-                <option value="entrada">Entrada (E-)</option>
-                <option value="salida">Salida (S-)</option>
-                <option value="interna">Interna (I-)</option>
-              </select>
-            </label>
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               <span className="mb-1 block text-slate-600">Canal</span>
               <select value={form.canal} onChange={(e) => set("canal", e.target.value)} className={input}>
@@ -175,136 +147,6 @@ export default function CorrespondenciaFormModal({
             </label>
           </div>
 
-          {esEntrada && (
-            <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3">
-              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Clasificación (puede completarse después)
-              </legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">Naturaleza</span>
-                  <select value={form.naturaleza || ""} onChange={(e) => set("naturaleza", e.target.value)} className={input}>
-                    <option value="">Pendiente de clasificación</option>
-                    {NATURALEZA_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">¿Requiere respuesta?</span>
-                  <select
-                    value={form.requiere_respuesta}
-                    onChange={(e) => set("requiere_respuesta", e.target.value as "si" | "no" | "pendiente")}
-                    className={input}
-                  >
-                    {RESPUESTA_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {form.requiere_respuesta === "no" && (
-                <label className="block text-sm">
-                  <span className="mb-1 block text-slate-600">Justificación (no puede usarse para evadir obligaciones legales)</span>
-                  <textarea
-                    rows={2}
-                    required
-                    value={form.justificacion_sin_respuesta || ""}
-                    onChange={(e) => set("justificacion_sin_respuesta", e.target.value)}
-                    className={input}
-                  />
-                </label>
-              )}
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                {ACTUACION_OPTIONS.map((o) => (
-                  <label key={o.value} className="inline-flex items-center gap-1.5 text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={(form.actuaciones_requeridas ?? []).includes(o.value)}
-                      onChange={() => toggleActuacion(o.value)}
-                    />
-                    {o.label}
-                  </label>
-                ))}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">Término de respuesta</span>
-                  <select
-                    value={form.tipo_termino}
-                    onChange={(e) => set("tipo_termino", e.target.value)}
-                    className={input}
-                  >
-                    {TIPO_TERMINO_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                  {form.tipo_termino === "legal" && (
-                    <span className="mt-1 block text-xs text-slate-500">
-                      Se calcula por naturaleza: 15 / 10 / 30 días hábiles (Ley 1755).
-                    </span>
-                  )}
-                </label>
-                {(form.tipo_termino === "especial" || form.tipo_termino === "administrativo") && (
-                  <label className="text-sm">
-                    <span className="mb-1 block text-slate-600">Días hábiles</span>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={form.dias_habiles_respuesta ?? ""}
-                      onChange={(e) => set("dias_habiles_respuesta", e.target.value ? Number(e.target.value) : null)}
-                      className={input}
-                    />
-                  </label>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-4 text-sm">
-                <label className="inline-flex items-center gap-1.5">
-                  <input type="checkbox" checked={!!form.anonimo} onChange={(e) => set("anonimo", e.target.checked)} />
-                  Petición anónima o verbal
-                </label>
-                <label className="inline-flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={!!form.contingencia}
-                    onChange={(e) => set("contingencia", e.target.checked)}
-                  />
-                  Registro por contingencia (fecha de recepción anterior)
-                </label>
-              </div>
-              {form.contingencia && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-sm">
-                    <span className="mb-1 block text-slate-600">Fecha y hora real de recepción</span>
-                    <input
-                      type="datetime-local"
-                      required
-                      onChange={(e) =>
-                        set("fecha_recepcion", e.target.value ? new Date(e.target.value).toISOString() : undefined)
-                      }
-                      className={input}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    <span className="mb-1 block text-slate-600">Contingencia y evidencias</span>
-                    <input
-                      required
-                      value={form.contingencia_nota || ""}
-                      onChange={(e) => set("contingencia_nota", e.target.value)}
-                      className={input}
-                    />
-                  </label>
-                </div>
-              )}
-            </fieldset>
-          )}
 
           {esInterna ? (
             <div className="grid gap-3 sm:grid-cols-2">

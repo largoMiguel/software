@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Activity, AlertTriangle, ArrowRight, Inbox, Mail } from "lucide-react";
+import { Activity, AlertTriangle, Inbox, Mail } from "lucide-react";
 import { correspondenciaApi, type CorrespondenciaStats } from "@/core/api/correspondencia";
 import { formatApiError } from "@/core/api/errors";
 
@@ -101,30 +100,6 @@ export default function CorrespondenciaDashboard() {
           accent="border-l-emerald-500"
           iconBg="bg-emerald-500"
         />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[
-          {
-            to: "/ventanilla/pendientes",
-            title: "Por clasificar y distribuir",
-            sub: `${stats.pendientes_clasificacion} por clasificar · ${stats.pendientes_distribucion} por distribuir`,
-          },
-          { to: "/ventanilla", title: "Ventanilla Única", sub: "Radicar entrada, salida o interna" },
-          { to: "/ventanilla/seguimiento", title: "Seguimiento", sub: `${stats.vencidas} vencidas · ${stats.anuladas} anuladas` },
-        ].map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            className="group flex items-center justify-between rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition hover:border-[#3eafd4]/40 hover:bg-[#f8fcfe]"
-          >
-            <div>
-              <div className="font-semibold text-slate-800">{item.title}</div>
-              <div className="text-xs text-slate-500">{item.sub}</div>
-            </div>
-            <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:text-[#3eafd4]" />
-          </Link>
-        ))}
       </div>
     </div>
   );

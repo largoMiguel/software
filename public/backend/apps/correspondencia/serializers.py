@@ -251,6 +251,7 @@ class CorrespondenciaDetailSerializer(CorrespondenciaListSerializer):
     envios = EnvioSerializer(many=True, read_only=True)
     anulacion = AnulacionSerializer(read_only=True)
     relaciones = serializers.SerializerMethodField()
+    historial = serializers.SerializerMethodField()
     dependencias_apoyo = serializers.SerializerMethodField()
     unidad_emisora_nombre = serializers.CharField(source="unidad_emisora.nombre", read_only=True, default=None)
     unidad_receptora_nombre = serializers.CharField(
@@ -293,7 +294,43 @@ class CorrespondenciaDetailSerializer(CorrespondenciaListSerializer):
             "envios",
             "anulacion",
             "relaciones",
+            "historial",
         )
+
+    def get_historial(self, obj):
+        """Línea de tiempo ÚNICA: eventos del radicado + auditoría PQRS no reflejada en eventos."""
+        items = []
+        for ev in obj.eventos.all():
+            d = ev.detalle or {}
+            items.append(
+                {
+                    "fecha": ev.created_at,
+                    "tipo": ev.tipo,
+                    "accion": d.get("accion"),
+                    "actor": getattr(ev.actor, "full_name", None) or getattr(ev.actor, "email", None),
+                    "texto": d.get("justificacion") or "",
+                    "detalle": d,
+                    "origen": "radicado",
+                }
+            )
+        pq = self._pqrs(obj)
+        if pq is not None:
+            migrado = any((e.detalle or {}).get("migrado_desde_pqrs") for e in obj.eventos.all())
+            for a in pq.auditoria.all():
+                if migrado or a.accion in {"edicion", "creacion_ia"}:
+                    items.append(
+                        {
+                            "fecha": a.fecha_asignacion,
+                            "tipo": a.accion,
+                            "accion": a.accion,
+                            "actor": getattr(a.usuario_nuevo or a.usuario_anterior, "full_name", None),
+                            "texto": a.justificacion or "",
+                            "detalle": {},
+                            "origen": "pqrs",
+                        }
+                    )
+        items.sort(key=lambda i: i["fecha"] or 0, reverse=True)
+        return items
 
     def get_dependencias_apoyo(self, obj):
         return [{"id": s.id, "nombre": s.nombre} for s in obj.dependencias_apoyo.all()]

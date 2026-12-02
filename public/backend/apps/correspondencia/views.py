@@ -85,7 +85,7 @@ def _detail(pk):
         Correspondencia.objects.filter(pk=pk)
         .select_related("secretaria", "assigned_to", "created_by", "expediente", "unidad_emisora", "unidad_receptora")
         .prefetch_related(
-            "anexos", "eventos__actor", "distribuciones", "envios", "dependencias_apoyo"
+            "anexos", "eventos__actor", "distribuciones", "envios", "dependencias_apoyo", "pqrs__auditoria__usuario_nuevo", "pqrs__auditoria__usuario_anterior"
         )
         .first()
     ).data

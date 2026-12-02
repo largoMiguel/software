@@ -186,7 +186,9 @@ def _maybe_mark_en_proceso(pqrs: PQRS, user) -> None:
         forzar_estado(pqrs, user, "en_tramite", "PQRS en proceso")
 
 
-def _registrar_respuesta_historial(pqrs, texto, archivo_path, user, tipo=None) -> None:
+def _registrar_respuesta_historial(
+    pqrs, texto, archivo_path, user, tipo=None, *, enviada_por_correo=False, firma_referencia=""
+) -> None:
     """Agrega la respuesta al historial (múltiples/complementarias) y refleja el radicado."""
     from .models import PQRSRespuesta, TipoRespuestaPQRS
     from .services.radicacion import log_actuacion, sincronizar_respuesta
@@ -195,7 +197,7 @@ def _registrar_respuesta_historial(pqrs, texto, archivo_path, user, tipo=None) -
     if tipo not in {t.value for t in TipoRespuestaPQRS}:
         tipo = TipoRespuestaPQRS.COMPLEMENTARIA if previas else TipoRespuestaPQRS.DEFINITIVA
     pqrs.respuestas.filter(vigente=True).update(vigente=False)
-    PQRSRespuesta.objects.create(
+    resp = PQRSRespuesta.objects.create(
         pqrs=pqrs,
         tipo=tipo,
         texto=texto or "",
@@ -204,6 +206,11 @@ def _registrar_respuesta_historial(pqrs, texto, archivo_path, user, tipo=None) -
         registrada_por=user,
     )
     sincronizar_respuesta(pqrs, user, texto)
+    from .services.radicacion import radicar_salida_pqrs
+
+    radicar_salida_pqrs(
+        pqrs, resp, user, enviada_por_correo=enviada_por_correo, firma_referencia=firma_referencia
+    )
     log_actuacion(pqrs, user, f"respuesta_{tipo}")
 
 
@@ -366,13 +373,20 @@ class PQRSViewSet(viewsets.ModelViewSet):
 
         _ensure_pqrs_enabled(entity)
 
-        from .services.radicacion import radicar_pqrs_central
+        from apps.correspondencia.services import NATURALEZA_TERMINO_LEGAL, calcular_dias_termino
+        from .services.radicacion import parse_acuerdo, radicar_pqrs_central
 
+        acuerdo = parse_acuerdo(self.request.data)
         with transaction.atomic():
             tipo = str(serializer.validated_data.get("tipo_solicitud", "otro"))
             dias = DIAS_RESPUESTA_LEY1755.get(tipo, 15)
-            fecha_solicitud_base = serializer.validated_data.get("fecha_solicitud") or timezone.now()
-            fecha_venc = sumar_dias_habiles(fecha_solicitud_base, dias)
+            tipo_termino = acuerdo.get("tipo_termino")
+            if tipo_termino in ("especial", "administrativo", "sin_termino"):
+                dias = calcular_dias_termino(tipo_termino, acuerdo.get("naturaleza", ""), acuerdo.get("dias_habiles_respuesta"))
+            elif acuerdo.get("naturaleza") in NATURALEZA_TERMINO_LEGAL:
+                dias = NATURALEZA_TERMINO_LEGAL[acuerdo["naturaleza"]]
+            fecha_solicitud_base = acuerdo.get("fecha_recepcion") or serializer.validated_data.get("fecha_solicitud") or timezone.now()
+            fecha_venc = sumar_dias_habiles(fecha_solicitud_base, dias) if dias else None
             vd = serializer.validated_data
             corr = radicar_pqrs_central(
                 entity,
@@ -387,6 +401,7 @@ class PQRSViewSet(viewsets.ModelViewSet):
                 direccion=vd.get("direccion_ciudadano"),
                 cedula=vd.get("cedula_ciudadano"),
                 fecha_base=fecha_solicitud_base,
+                acuerdo=acuerdo,
             )
             numero = corr.numero_radicado
             pqrs = serializer.save(
@@ -725,6 +740,8 @@ class PQRSViewSet(viewsets.ModelViewSet):
             archivo_path,
             user,
             ser.validated_data.get("tipo") or None,
+            enviada_por_correo=bool(enviar_email_flag),
+            firma_referencia=ser.validated_data.get("firma_referencia", ""),
         )
         return Response(PQRSSerializer(pqrs, context={"request": request}).data)
 

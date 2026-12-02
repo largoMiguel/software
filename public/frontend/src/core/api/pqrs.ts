@@ -174,6 +174,16 @@ export interface CreatePQRSPayload {
   canal_llegada?: "web" | "presencial" | "email" | "telefono" | "carta" | "buzon" | "entrega_fisica";
   fecha_solicitud?: string;
   tipo_persona?: "natural" | "juridica";
+  // Acuerdo 001/2024 (formulario único de radicación)
+  naturaleza?: string;
+  forma_documental?: string;
+  actuaciones_requeridas?: string[];
+  requiere_respuesta?: string;
+  justificacion_sin_respuesta?: string;
+  tipo_termino?: string;
+  dias_habiles_respuesta?: number;
+  fecha_recepcion?: string;
+  anonimo?: boolean;
 }
 
 function listOf<T>(d: T[] | { results: T[] }): T[] {
@@ -332,7 +342,9 @@ export const pqrsApi = {
   createWithFiles: (payload: CreatePQRSPayload, files: File[]) => {
     const fd = new FormData();
     Object.entries(payload).forEach(([k, v]) => {
-      if (v !== undefined && v !== null) fd.append(k, String(v));
+      if (v === undefined || v === null) return;
+      if (Array.isArray(v)) v.forEach((item) => fd.append(k, String(item)));
+      else fd.append(k, String(v));
     });
     files.slice(0, MAX_ARCHIVOS_PQRS).forEach((f) => fd.append("archivos", f));
     return api

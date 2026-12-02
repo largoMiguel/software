@@ -13,7 +13,7 @@ import { firstAccessibleRoute, needsEntitySelection, useAuthStore } from "@/core
 
 const WelcomePage = lazy(() => import("@/features/auth/WelcomePage"));
 const SinAccesoPage = lazy(() => import("@/features/auth/SinAccesoPage"));
-const PQRSNuevaPage = lazy(() => import("@/features/pqrs/PQRSNuevaPage"));
+const RadicacionPage = lazy(() => import("@/features/correspondencia/RadicacionPage"));
 const PQRSEditPage = lazy(() => import("@/features/pqrs/PQRSEditPage"));
 const PqrsRedirect = lazy(() => import("@/features/correspondencia/PqrsRedirect"));
 const LegacyVentanillaRedirect = lazy(() => import("@/features/correspondencia/LegacyVentanillaRedirect"));
@@ -229,7 +229,7 @@ export default function App(): ReactElement {
                   element={<CorrespondenciaListPage preset={{ estado: "anulada" }} mostrarSla={false} />}
                 />
                 <Route path="informes" element={<VentanillaInformesPage />} />
-                <Route path="pqrs/nueva" element={<PQRSNuevaPage />} />
+                <Route path="radicar" element={<RadicacionPage />} />
                 <Route path="pqrs/:id/editar" element={<PQRSEditPage />} />
                 <Route path="pqrs/:id" element={<PqrsRedirect />} />
                 <Route path=":id" element={<CorrespondenciaDetailPage />} />

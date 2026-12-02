@@ -34,13 +34,21 @@ import {
 import { useForm } from "react-hook-form";import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useState, useRef, useEffect, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useInvalidatePqrs } from "@/core/api/hooks/usePqrs";
 import { formatApiError } from "@/core/api/errors";
 import { dateInputValueToIsoCO, todayDateInputValueCO } from "@/core/datetime";
 import { useAuthStore } from "@/core/auth/store";
 import { isModuleEnabled, isUserModuleEnabled } from "@/core/auth/modules";
 import { TIPO_SOLICITUD_LABEL } from "@/features/pqrs/labels";
+import {
+  ACTUACION_OPTIONS,
+  FORMA_DOCUMENTAL_OPTIONS,
+  NATURALEZA_OPTIONS,
+  RESPUESTA_OPTIONS,
+  TIPO_TERMINO_OPTIONS,
+} from "@/core/api/correspondencia";
+import RadicacionSalidaInterna from "./RadicacionSalidaInterna";
 import {
   pqrsApi,
   type TipoSolicitud,
@@ -148,7 +156,26 @@ const CANALES_LLEGADA = [
 ];
 
 // ─── Componente ───────────────────────────────────────────────────────
-export default function PQRSNuevaPage() {
+/** tipo de trámite (PQRS) → naturaleza del Acuerdo 001/2024 */
+const NATURALEZA_POR_TIPO: Record<string, string> = {
+  peticion: "peticion_interes_particular",
+  queja: "queja",
+  reclamo: "reclamo",
+  sugerencia: "sugerencia",
+  denuncia: "denuncia",
+  felicitacion: "felicitacion",
+  solicitud_informacion: "solicitud_informacion",
+  copia: "solicitud_documentos",
+  consulta: "consulta",
+  otro: "otra_comunicacion_oficial",
+};
+const TIPO_POR_NATURALEZA: Record<string, TipoSolicitud> = Object.fromEntries(
+  Object.entries(NATURALEZA_POR_TIPO).map(([t, n]) => [n, t as TipoSolicitud]),
+) as Record<string, TipoSolicitud>;
+
+const selectClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm";
+
+function EntradaForm() {
   const navigate = useNavigate();
   const invalidatePqrs = useInvalidatePqrs();
 
@@ -170,6 +197,15 @@ export default function PQRSNuevaPage() {
     [user],
   );
   const [modo, setModo] = useState<"auto" | "manual">("manual");
+  const [acuerdo, setAcuerdo] = useState({
+    naturaleza: "",
+    forma_documental: "oficio",
+    actuaciones: ["respuesta"] as string[],
+    requiere_respuesta: "si",
+    justificacion_sin_respuesta: "",
+    tipo_termino: "legal",
+    dias: "",
+  });
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -322,29 +358,31 @@ export default function PQRSNuevaPage() {
     }
     if (data.fechaSolicitud) {
       payload.fecha_solicitud = dateInputValueToIsoCO(data.fechaSolicitud);
+      payload.fecha_recepcion = payload.fecha_solicitud;
     }
+    payload.naturaleza = acuerdo.naturaleza || NATURALEZA_POR_TIPO[data.tipo] || "otra_comunicacion_oficial";
+    payload.forma_documental = acuerdo.forma_documental;
+    payload.actuaciones_requeridas = acuerdo.actuaciones;
+    payload.requiere_respuesta = acuerdo.requiere_respuesta;
+    payload.justificacion_sin_respuesta = acuerdo.justificacion_sin_respuesta;
+    payload.tipo_termino = acuerdo.tipo_termino;
+    if (acuerdo.dias) payload.dias_habiles_respuesta = Number(acuerdo.dias);
+    payload.anonimo = data.anonimo;
     submitPQRS(payload, archivosManual);
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4">
-        <Link
-          to="/ventanilla?origen=pqrs"
-          className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-[#0e7490]"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Volver a solicitudes
-        </Link>
+    <div className="space-y-4">
         <div className="relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
           {/* ── Header ── */}
           <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4 shadow-sm">
             <div>
               <div className="flex items-center gap-2 text-lg font-bold leading-tight text-slate-800">
                 <FileText className="h-4 w-4 text-emerald-600" />
-                Nueva PQRSD
+                Nueva radicación — Entrada
               </div>
               <div className="mt-0.5 text-sm text-slate-500">
-                Conforme a la Ley 1755 de 2015 — Derecho fundamental de petición
+                Radicación oficial de entrada (Acuerdo AGN 001/2024) · solicitudes ciudadanas conforme a la Ley 1755 de 2015
               </div>
             </div>
             <button
@@ -530,6 +568,113 @@ export default function PQRSNuevaPage() {
                 {manualForm.formState.errors.canalLlegada && (
                   <InvalidMsg msg={manualForm.formState.errors.canalLlegada.message!} />
                 )}
+
+                {/* Clasificación — Acuerdo 001/2024 */}
+                <SectionTitle Icon={Bookmark}>Clasificación de la comunicación (Acuerdo 001/2024)</SectionTitle>
+                <div className="mb-1 grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Naturaleza</span>
+                    <select
+                      className={selectClass}
+                      value={acuerdo.naturaleza || NATURALEZA_POR_TIPO[tipoSeleccionado] || ""}
+                      onChange={(e) => {
+                        const n = e.target.value;
+                        setAcuerdo({ ...acuerdo, naturaleza: n });
+                        const t = TIPO_POR_NATURALEZA[n];
+                        manualForm.setValue("tipo", t ?? "otro", { shouldValidate: true });
+                      }}
+                    >
+                      <option value="">Según el tipo de trámite</option>
+                      {NATURALEZA_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Forma documental</span>
+                    <select
+                      className={selectClass}
+                      value={acuerdo.forma_documental}
+                      onChange={(e) => setAcuerdo({ ...acuerdo, forma_documental: e.target.value })}
+                    >
+                      {FORMA_DOCUMENTAL_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">¿Requiere respuesta?</span>
+                    <select
+                      className={selectClass}
+                      value={acuerdo.requiere_respuesta}
+                      onChange={(e) => setAcuerdo({ ...acuerdo, requiere_respuesta: e.target.value })}
+                    >
+                      {RESPUESTA_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Término de respuesta</span>
+                    <select
+                      className={selectClass}
+                      value={acuerdo.tipo_termino}
+                      onChange={(e) => setAcuerdo({ ...acuerdo, tipo_termino: e.target.value })}
+                    >
+                      {TIPO_TERMINO_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {(acuerdo.tipo_termino === "especial" || acuerdo.tipo_termino === "administrativo") && (
+                    <label className="text-sm">
+                      <span className="mb-1 block text-slate-600">Días hábiles</span>
+                      <input
+                        type="number"
+                        min={1}
+                        className={selectClass}
+                        value={acuerdo.dias}
+                        onChange={(e) => setAcuerdo({ ...acuerdo, dias: e.target.value })}
+                      />
+                    </label>
+                  )}
+                  {acuerdo.requiere_respuesta === "no" && (
+                    <label className="text-sm sm:col-span-2">
+                      <span className="mb-1 block text-slate-600">
+                        Justificación (no puede usarse para evadir obligaciones legales)
+                      </span>
+                      <textarea
+                        rows={2}
+                        className={selectClass}
+                        value={acuerdo.justificacion_sin_respuesta}
+                        onChange={(e) => setAcuerdo({ ...acuerdo, justificacion_sin_respuesta: e.target.value })}
+                      />
+                    </label>
+                  )}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm sm:col-span-2">
+                    {ACTUACION_OPTIONS.map((o) => (
+                      <label key={o.value} className="inline-flex items-center gap-1.5 text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={acuerdo.actuaciones.includes(o.value)}
+                          onChange={() =>
+                            setAcuerdo({
+                              ...acuerdo,
+                              actuaciones: acuerdo.actuaciones.includes(o.value)
+                                ? acuerdo.actuaciones.filter((a) => a !== o.value)
+                                : [...acuerdo.actuaciones, o.value],
+                            })
+                          }
+                        />
+                        {o.label}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-500 sm:col-span-2">
+                    La fecha indicada abajo es la <strong>recepción real</strong>; si es anterior a hoy se registra como
+                    contingencia conservando esa fecha. El número de radicado se asigna automáticamente.
+                  </p>
+                </div>
 
                 {/* Datos del solicitante */}
                 <SectionTitle Icon={User}>Datos del solicitante</SectionTitle>
@@ -912,6 +1057,47 @@ function ModalFooter({ onClose, submitting, submittingText }: { onClose: () => v
         <Send className="h-4 w-4" />
         {submitting ? (submittingText || "Enviando…") : "Enviar PQRSD"}
       </button>
+    </div>
+  );
+}
+
+
+const SENTIDOS = [
+  { value: "entrada", label: "Entrada" },
+  { value: "salida", label: "Salida" },
+  { value: "interna", label: "Interna" },
+] as const;
+
+/** Formulario ÚNICO de radicación de la Ventanilla Única (entrada · salida · interna). */
+export default function RadicacionPage() {
+  const navigate = useNavigate();
+  const [sp, setSp] = useSearchParams();
+  const sentido = (sp.get("sentido") as "entrada" | "salida" | "interna") || "entrada";
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4">
+      <Link to="/ventanilla" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-[#0e7490]">
+        <ArrowLeft className="h-4 w-4" />
+        Volver a la Ventanilla
+      </Link>
+      <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+        {SENTIDOS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => setSp({ sentido: o.value }, { replace: true })}
+            className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+              sentido === o.value ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {sentido === "entrada" ? (
+        <EntradaForm />
+      ) : (
+        <RadicacionSalidaInterna sentido={sentido} onCreated={(id) => navigate(`/ventanilla/${id}`)} />
+      )}
     </div>
   );
 }

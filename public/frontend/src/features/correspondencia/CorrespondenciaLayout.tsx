@@ -37,7 +37,7 @@ const SUBTITULOS: [string, string][] = [
   ["/ventanilla/actos", "Decretos, resoluciones y otros actos administrativos"],
   ["/ventanilla/anuladas", "Radicados anulados (conservan su número)"],
   ["/ventanilla/informes", "Exportación y generación de informes"],
-  ["/ventanilla/pqrs/nueva", "Registrar una nueva solicitud ciudadana"],
+  ["/ventanilla/radicar", "Radicación oficial: entrada, salida o interna"],
   ["/editar", "Editar datos de la solicitud ciudadana"],
 ];
 
