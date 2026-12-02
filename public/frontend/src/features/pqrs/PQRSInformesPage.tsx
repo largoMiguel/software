@@ -259,13 +259,13 @@ export default function PQRSInformesPage() {
 
   const canViewPage =
     canAccess(user, { roles: ["admin", "secretario"], permissions: [PERM.PQRS_VIEW] }) &&
-    Boolean(entity?.enable_pqrs) &&
+    Boolean(entity?.enable_ventanilla_unica) &&
     Boolean(entity?.enable_reports_pdf) &&
     Boolean(user?.capabilities?.reports_pdf ?? true);
 
   const canGenerate =
     canAccess(user, { roles: ["admin"], permissions: [PERM.PQRS_VIEW] }) &&
-    Boolean(entity?.enable_pqrs) &&
+    Boolean(entity?.enable_ventanilla_unica) &&
     Boolean(entity?.enable_reports_pdf) &&
     Boolean(user?.capabilities?.reports_pdf ?? true);
 

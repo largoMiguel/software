@@ -131,7 +131,7 @@ def _can_create_pqrs(user) -> bool:
 
 
 def _ensure_pqrs_enabled(entity):
-    if entity is None or not entity.enable_pqrs:
+    if entity is None or not entity.enable_ventanilla_unica:
         raise PermissionDenied("El módulo PQRS está deshabilitado para esta entidad.")
 
 
@@ -140,7 +140,7 @@ def _ensure_user_pqrs_module(user):
         raise PermissionDenied("El superadministrador no opera el módulo PQRS.")
     if not user.entity_id:
         raise PermissionDenied("Usuario sin entidad asignada.")
-    require_user_module(user, "pqrs", message="El módulo PQRS no está habilitado para tu usuario.")
+    require_user_module(user, "ventanilla_unica", message="El módulo Ventanilla Única no está habilitado para tu usuario.")
 
 
 def _can_upload_archivos(user, pqrs: PQRS) -> bool:
@@ -181,6 +181,9 @@ def _maybe_mark_en_proceso(pqrs: PQRS, user) -> None:
     ):
         pqrs.estado = EstadoPQRS.EN_PROCESO
         pqrs.save(update_fields=["estado", "updated_at"])
+        from .services.radicacion import forzar_estado
+
+        forzar_estado(pqrs, user, "en_tramite", "PQRS en proceso")
 
 
 def _registrar_respuesta_historial(pqrs, texto, archivo_path, user, tipo=None) -> None:
@@ -533,6 +536,9 @@ class PQRSViewSet(viewsets.ModelViewSet):
                 accion="delegacion_usuario",
                 justificacion=justificacion,
             )
+            from .services.radicacion import sincronizar_delegacion
+
+            sincronizar_delegacion(pqrs, user, nuevos, justificacion)
             if nuevos:
                 transaction.on_commit(
                     lambda: _notificar_delegacion_contratistas(
@@ -790,8 +796,9 @@ class PQRSViewSet(viewsets.ModelViewSet):
         pqrs.estado = EstadoPQRS.CERRADA
         pqrs.fecha_cierre = timezone.now()
         pqrs.save(update_fields=["estado", "fecha_cierre", "updated_at"])
-        from .services.radicacion import log_actuacion
+        from .services.radicacion import forzar_estado, log_actuacion
 
+        forzar_estado(pqrs, request.user, "finalizada")
         log_actuacion(pqrs, request.user, "cierre")
         return Response(PQRSSerializer(pqrs).data)
 

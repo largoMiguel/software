@@ -9,13 +9,12 @@ import { canAccess, PERM, type AccessOptions } from "./permissions";
 import type { AuthUser } from "./store";
 
 export type AppModuleKey =
-  | "pqrs"
+  | "ventanilla_unica"
   | "pdm"
   | "planes_institucionales"
   | "users_admin"
   | "reports_pdf"
   | "asistencia"
-  | "correspondencia"
   | "gestion_documental"
   | "contratacion"
   | "pic";
@@ -36,11 +35,11 @@ export interface AppModuleRoute {
 /** Configuración única: rutas, guards, sidebar y destino post-login (bienvenida). */
 export const APP_MODULE_ROUTES: AppModuleRoute[] = [
   {
-    moduleKey: "pqrs",
-    path: "/pqrs",
-    paths: ["/pqrs", "/dashboard"],
-    label: "PQRS",
-    module: "enable_pqrs",
+    moduleKey: "ventanilla_unica",
+    path: "/ventanilla",
+    paths: ["/ventanilla", "/correspondencia", "/pqrs", "/dashboard"],
+    label: "Ventanilla Única",
+    module: "enable_ventanilla_unica",
     access: {
       roles: ["admin", "secretario", "contratista", "ciudadano"],
       permissions: [PERM.PQRS_VIEW],
@@ -89,16 +88,6 @@ export const APP_MODULE_ROUTES: AppModuleRoute[] = [
     navSection: "main",
   },
   {
-    moduleKey: "correspondencia",
-    path: "/correspondencia",
-    paths: ["/correspondencia"],
-    label: "Correspondencia",
-    module: "enable_correspondencia",
-    access: { roles: ["admin", "secretario", "contratista"] },
-    showInNav: true,
-    navSection: "main",
-  },
-  {
     moduleKey: "gestion_documental",
     path: "/gestion-documental",
     paths: ["/gestion-documental"],
@@ -129,11 +118,11 @@ export const APP_MODULE_ROUTES: AppModuleRoute[] = [
   },
   {
     moduleKey: "reports_pdf",
-    path: "/pqrs/informes",
-    paths: ["/pqrs/informes", "/informes"],
+    path: "/ventanilla/informes",
+    paths: ["/ventanilla/informes", "/pqrs/informes", "/informes"],
     label: "Informes",
     module: "enable_reports_pdf",
-    alsoRequires: ["enable_pqrs"],
+    alsoRequires: ["enable_ventanilla_unica"],
     access: { roles: ["admin"], permissions: [PERM.PQRS_VIEW] },
     showInNav: false,
   },

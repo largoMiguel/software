@@ -86,7 +86,7 @@ def compute_all_sla_risk_scores():
     from apps.ai.models import AIAlert
     from apps.ai.services.pqrs_compliance import compute_sla_risk_scores
 
-    for entity in Entity.objects.filter(enable_pqrs=True):
+    for entity in Entity.objects.filter(enable_ventanilla_unica=True):
         risks = compute_sla_risk_scores(entity.id)
         for risk in risks[:20]:
             if risk["risk_score"] >= 50:
@@ -150,7 +150,7 @@ def reindex_all_embeddings(entity_id: int | None = None):
     if entity_id:
         qs = qs.filter(entity_id=entity_id)
     else:
-        enabled = Entity.objects.filter(enable_pqrs=True).values_list("id", flat=True)
+        enabled = Entity.objects.filter(enable_ventanilla_unica=True).values_list("id", flat=True)
         qs = qs.filter(entity_id__in=enabled)
     pqrs_ids = qs.values_list("id", flat=True)[:2000]
     logger.info("Reindexando %d PQRS (entity_id=%s)", len(pqrs_ids), entity_id)

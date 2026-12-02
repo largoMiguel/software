@@ -31,7 +31,7 @@ class EntityViewSet(viewsets.ModelViewSet):
     queryset = Entity.objects.all()
     serializer_class = EntitySerializer
     permission_classes = (IsAuthenticated, IsSuperAdmin)
-    filterset_fields = ("is_active", "enable_pqrs")
+    filterset_fields = ("is_active", "enable_ventanilla_unica")
     search_fields = ("name", "code", "nit", "slug")
     ordering_fields = ("name", "created_at")
     pagination_class = StandardPageNumberPagination

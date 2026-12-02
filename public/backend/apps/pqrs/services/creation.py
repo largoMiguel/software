@@ -465,6 +465,19 @@ def rechazar_asignacion_secretaria(
 
     pqrs.save(update_fields=update_fields)
 
+    from apps.pqrs.services.radicacion import forzar_estado, log_actuacion
+
+    corr = pqrs.correspondencia
+    if corr is not None:
+        # Quita la dependencia rechazada del radicado (principal/apoyo) y refleja el estado.
+        corr.dependencias_apoyo.remove(secretaria)
+        if corr.secretaria_id == secretaria.id:
+            corr.secretaria = restantes[0] if restantes else None
+            corr.save(update_fields=["secretaria", "updated_at"])
+    log_actuacion(pqrs, user, "rechazo_asignacion", {"secretaria_id": secretaria.id, "motivo": motivo})
+    if not restantes:
+        forzar_estado(pqrs, user, "pendiente_distribucion", motivo)
+
 
 def crear_pqrs_desde_ia(
     entity: Entity,

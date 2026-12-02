@@ -112,7 +112,7 @@ class AIInsightIgnoredView(APIView):
         if module not in ("pqrs", "pdm"):
             raise ValidationError({"module": "Requerido: pqrs o pdm."})
         if module == "pqrs":
-            require_user_module(user, "pqrs")
+            require_user_module(user, "ventanilla_unica")
         else:
             require_user_module(user, "pdm")
         qs = AIInsightIgnorado.objects.filter(entity_id=user.entity_id, module=module).order_by(
@@ -127,7 +127,7 @@ class AIInsightIgnoredView(APIView):
         ser.is_valid(raise_exception=True)
         module = ser.validated_data["module"]
         if module == "pqrs":
-            require_user_module(user, "pqrs")
+            require_user_module(user, "ventanilla_unica")
         else:
             require_user_module(user, "pdm")
         AIInsightIgnorado.objects.update_or_create(
@@ -154,7 +154,7 @@ class AIInsightIgnoredDetailView(APIView):
         if module not in ("pqrs", "pdm"):
             raise ValidationError({"module": "Requerido: pqrs o pdm."})
         if module == "pqrs":
-            require_user_module(user, "pqrs")
+            require_user_module(user, "ventanilla_unica")
         else:
             require_user_module(user, "pdm")
         deleted, _ = AIInsightIgnorado.objects.filter(
@@ -265,7 +265,7 @@ class PQRSComplianceView(APIView):
 
         user = request.user
         _ensure_entity_user(user)
-        require_user_module(user, "pqrs")
+        require_user_module(user, "ventanilla_unica")
         from apps.pqrs.cache_utils import pqrs_compliance_cache_key
 
         cache_key = pqrs_compliance_cache_key(user)
@@ -289,7 +289,7 @@ class PQRSInsightsView(APIView):
 
         user = request.user
         _ensure_entity_user(user)
-        require_user_module(user, "pqrs")
+        require_user_module(user, "ventanilla_unica")
         from apps.pqrs.cache_utils import pqrs_insights_cache_key
 
         cache_key = pqrs_insights_cache_key(user)
@@ -343,7 +343,7 @@ class SemanticSearchView(APIView):
     def post(self, request):
         user = request.user
         _ensure_entity_user(user)
-        require_user_module(user, "pqrs")
+        require_user_module(user, "ventanilla_unica")
         ser = SemanticSearchSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         from apps.ai.models import ContentEmbedding
@@ -457,7 +457,7 @@ class PQRSStatusLookupView(APIView):
         if not numero:
             raise ValidationError({"radicado": "Requerido."})
 
-        entity = Entity.objects.filter(slug=slug, enable_pqrs=True).first()
+        entity = Entity.objects.filter(slug=slug, enable_ventanilla_unica=True).first()
         if not entity:
             raise ValidationError({"detail": "Entidad no encontrada."})
 

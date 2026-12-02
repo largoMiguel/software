@@ -150,11 +150,48 @@ def sincronizar_respuesta(pqrs, actor, texto: str) -> None:
     log_actuacion(pqrs, actor, "respuesta")
 
 
+def forzar_estado(pqrs, actor, estado: str, justificacion: str = "") -> None:
+    """El flujo de PQRS es la autoridad de su propio ciclo: refleja el estado en el radicado."""
+    corr = pqrs.correspondencia
+    if not corr or corr.estado == EstadoCorrespondencia.ANULADA or corr.estado == estado:
+        return
+    anterior = corr.estado
+    corr.estado = estado
+    corr.save(update_fields=["estado", "updated_at"])
+    corr_svc.log_evento(
+        corr,
+        TipoEventoCorrespondencia.CAMBIO_ESTADO,
+        actor,
+        {"desde": anterior, "hacia": estado, "origen": "pqrs", "justificacion": justificacion},
+    )
+
+
 def sincronizar_estado(pqrs, actor, estado: str, justificacion: str = "") -> None:
+    forzar_estado(pqrs, actor, estado, justificacion)
+
+
+def sincronizar_delegacion(pqrs, actor, usuarios, justificacion: str = "") -> None:
+    """Refleja la delegación a contratistas como distribuciones a funcionarios."""
+    from apps.correspondencia.models import DistribucionCorrespondencia, TipoDistribucion
+
     corr = pqrs.correspondencia
     if not corr or corr.estado == EstadoCorrespondencia.ANULADA:
         return
-    try:
-        corr_svc.cambiar_estado(corr, estado, actor, justificacion)
-    except ValidationError:
-        logger.warning("Estado %s no aplicable al radicado %s", estado, corr.numero_radicado)
+    actor_ok = actor if getattr(actor, "is_authenticated", False) else None
+    for u in usuarios:
+        DistribucionCorrespondencia.objects.create(
+            correspondencia=corr,
+            tipo=TipoDistribucion.DELEGACION,
+            secretaria=corr.secretaria,
+            funcionario=u,
+            delegado_de=actor_ok,
+            distribuido_por=actor_ok,
+            justificacion=(justificacion or "Delegación en PQRS")[:500],
+        )
+    if usuarios and corr.estado in {
+        EstadoCorrespondencia.RADICADA,
+        EstadoCorrespondencia.DISTRIBUIDA,
+        EstadoCorrespondencia.PENDIENTE_DISTRIBUCION,
+    }:
+        forzar_estado(pqrs, actor, EstadoCorrespondencia.ASIGNADA, justificacion)
+    log_actuacion(pqrs, actor, "delegacion", {"usuarios": [u.id for u in usuarios]})

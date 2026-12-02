@@ -22,7 +22,7 @@ class Command(BaseCommand):
             if not entity:
                 self.stderr.write("Entidad no encontrada.")
                 return
-            if entity.enable_pqrs:
+            if entity.enable_ventanilla_unica:
                 risks = compute_sla_risk_scores(entity_id)
                 high = [r for r in risks if r["risk_score"] >= 50]
                 self.stdout.write(f"PQRS riesgos SLA ≥50: {len(high)}")

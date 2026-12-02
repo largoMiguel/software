@@ -60,8 +60,14 @@ User = get_user_model()
 
 
 def _contratista_only(user) -> bool:
+    """True si no es admin/secretario (contratista o ciudadano): acciones de operación vedadas."""
+    return not ({"admin", "secretario"} & user_roles(user))
+
+
+def _solo_lectura(user) -> bool:
+    """El ciudadano solo consulta sus propias solicitudes (list/retrieve)."""
     roles = user_roles(user)
-    return "contratista" in roles and "admin" not in roles and "secretario" not in roles
+    return "ciudadano" in roles and not ({"admin", "secretario", "contratista"} & roles)
 
 
 def _is_admin(user) -> bool:
@@ -96,6 +102,8 @@ class CorrespondenciaViewSet(viewsets.ModelViewSet):
         super().initial(request, *args, **kwargs)
         entity = _entity_for_user(request.user)
         ensure_correspondencia_access(request.user, entity)
+        if _solo_lectura(request.user) and getattr(self, "action", None) not in {"list", "retrieve"}:
+            raise PermissionDenied("Solo puede consultar sus solicitudes.")
         self.entity = entity
 
     def get_queryset(self):
@@ -546,6 +554,8 @@ class ActoAdministrativoViewSet(viewsets.ModelViewSet):
         super().initial(request, *args, **kwargs)
         self.entity = _entity_for_user(request.user)
         ensure_correspondencia_access(request.user, self.entity)
+        if _solo_lectura(request.user):
+            raise PermissionDenied("Sin acceso a actos administrativos.")
 
     def get_queryset(self):
         qs = (

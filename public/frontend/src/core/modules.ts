@@ -10,7 +10,7 @@ export interface ModuleDef {
 }
 
 export const MODULES: ModuleDef[] = [
-  { key: "pqrs", label: "PQRS", flag: "enable_pqrs", scope: "all" },
+  { key: "ventanilla_unica", label: "Ventanilla Única", flag: "enable_ventanilla_unica", scope: "all" },
   { key: "users_admin", label: "Administración de usuarios", flag: "enable_users_admin", scope: "admin_only" },
   { key: "reports_pdf", label: "Reportes PDF", flag: "enable_reports_pdf", scope: "all" },
   { key: "ai_reports", label: "Reportes con IA", flag: "enable_ai_reports", scope: "all" },
@@ -19,7 +19,6 @@ export const MODULES: ModuleDef[] = [
   { key: "pdm", label: "Plan de Desarrollo Municipal", flag: "enable_pdm", scope: "all" },
   { key: "pdm_chat", label: "Chat IA del PDM (público)", flag: "enable_pdm_chat", scope: "admin_only" },
   { key: "asistencia", label: "Asistencia", flag: "enable_asistencia", scope: "all" },
-  { key: "correspondencia", label: "Correspondencia", flag: "enable_correspondencia", scope: "all" },
   { key: "gestion_documental", label: "Gestión documental", flag: "enable_gestion_documental", scope: "all" },
   { key: "presupuesto", label: "Presupuesto", flag: "enable_presupuesto", scope: "all" },
   { key: "pic", label: "PIC", flag: "enable_pic", scope: "all" },

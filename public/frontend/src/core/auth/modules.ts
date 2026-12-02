@@ -1,7 +1,7 @@
 import type { AuthEntity } from "./store";
 
 export type EntityModuleFlag =
-  | "enable_pqrs"
+  | "enable_ventanilla_unica"
   | "enable_users_admin"
   | "enable_reports_pdf"
   | "enable_ai_reports"
@@ -10,13 +10,12 @@ export type EntityModuleFlag =
   | "enable_pdm"
   | "enable_pdm_chat"
   | "enable_asistencia"
-  | "enable_correspondencia"
   | "enable_presupuesto"
   | "enable_gestion_documental"
   | "enable_pic";
 
 export const MODULE_FLAG_TO_KEY: Record<EntityModuleFlag, string> = {
-  enable_pqrs: "pqrs",
+  enable_ventanilla_unica: "ventanilla_unica",
   enable_users_admin: "users_admin",
   enable_reports_pdf: "reports_pdf",
   enable_ai_reports: "ai_reports",
@@ -25,7 +24,6 @@ export const MODULE_FLAG_TO_KEY: Record<EntityModuleFlag, string> = {
   enable_pdm: "pdm",
   enable_pdm_chat: "pdm_chat",
   enable_asistencia: "asistencia",
-  enable_correspondencia: "correspondencia",
   enable_presupuesto: "presupuesto",
   enable_gestion_documental: "gestion_documental",
   enable_pic: "pic",

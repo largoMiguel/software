@@ -182,7 +182,7 @@ export default function PQRSDashboard() {
         title="Insights IA PQRS"
         onInsightClick={(insight) => {
           const id = insight.metadata?.pqrs_id as number | undefined;
-          if (id) navigate(`/pqrs/${id}`);
+          if (id) navigate(`/ventanilla/pqrs/${id}`);
         }}
       />
       {/* Stats — 4 tarjetas principales clickeables */}
@@ -194,7 +194,7 @@ export default function PQRSDashboard() {
           sub={`${thisMonth} este mes`}
           accent="border-[#1d4ed8]"
           iconBg="bg-[#1d4ed8]"
-          onClick={() => navigate("/pqrs/solicitudes")}
+          onClick={() => navigate("/ventanilla?origen=pqrs")}
         />
         <StatCard
           icon={<AlertTriangle className="h-5 w-5" />}
@@ -203,7 +203,7 @@ export default function PQRSDashboard() {
           sub="Sin responder"
           accent="border-amber-500"
           iconBg="bg-amber-500"
-          onClick={() => navigate("/pqrs/solicitudes?filtro=pendientes")}
+          onClick={() => navigate("/ventanilla?origen=pqrs&pqrs_abiertas=true")}
         />
         <StatCard
           icon={<CheckCircle2 className="h-5 w-5" />}
@@ -212,7 +212,7 @@ export default function PQRSDashboard() {
           sub="Aguardan cierre"
           accent="border-emerald-500"
           iconBg="bg-emerald-500"
-          onClick={() => navigate("/pqrs/solicitudes?estado=respondida")}
+          onClick={() => navigate("/ventanilla?origen=pqrs&pqrs_estado=respondida")}
         />
         <StatCard
           icon={<XCircle className="h-5 w-5" />}
@@ -221,7 +221,7 @@ export default function PQRSDashboard() {
           sub="Completadas"
           accent="border-gray-400"
           iconBg="bg-gray-400"
-          onClick={() => navigate("/pqrs/solicitudes?estado=cerrada")}
+          onClick={() => navigate("/ventanilla?origen=pqrs&pqrs_estado=cerrada")}
         />
       </div>
 
@@ -506,7 +506,7 @@ export default function PQRSDashboard() {
                     <tr
                       key={s.user_id}
                       className="cursor-pointer border-b border-slate-50 hover:bg-slate-50"
-                      onClick={() => navigate(`/pqrs/solicitudes?contratista=${s.user_id}`)}
+                      onClick={() => navigate(`/ventanilla?origen=pqrs&funcionario=${s.user_id}`)}
                     >
                       <td className="px-4 py-3">
                         <div className="font-medium text-slate-800">{s.nombre}</div>

@@ -10,7 +10,6 @@ import {
   FileSearch,
   FileText,
   LayoutGrid,
-  Mail,
   Moon,
   Sparkles,
   Sun,
@@ -24,8 +23,8 @@ const MODULE_META: Record<
   string,
   { description: string; icon: LucideIcon; accent: string; iconBg: string; glow: string }
 > = {
-  pqrs: {
-    description: "Radicación, asignación y respuesta de peticiones ciudadanas.",
+  ventanilla_unica: {
+    description: "Radicación oficial, PQRS, distribución, respuesta y envío de comunicaciones.",
     icon: FileText,
     accent: "border-l-[#1cc28e]",
     iconBg: "bg-[#1cc28e]",
@@ -51,13 +50,6 @@ const MODULE_META: Record<
     accent: "border-l-[#36b9cc]",
     iconBg: "bg-[#36b9cc]",
     glow: "group-hover:shadow-[0_12px_40px_-12px_rgba(54,185,204,0.45)]",
-  },
-  correspondencia: {
-    description: "Radicación de correspondencia de entrada y salida.",
-    icon: Mail,
-    accent: "border-l-[#6366f1]",
-    iconBg: "bg-[#6366f1]",
-    glow: "group-hover:shadow-[0_12px_40px_-12px_rgba(99,102,241,0.45)]",
   },
   gestion_documental: {
     description: "Instrumentos archivísticos, expedientes e inventario FUID.",
@@ -256,7 +248,7 @@ export default function WelcomePage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {routes.map((item, index) => {
-          const meta = MODULE_META[item.moduleKey] ?? MODULE_META.pqrs;
+          const meta = MODULE_META[item.moduleKey] ?? MODULE_META.ventanilla_unica;
           const Icon = meta.icon;
           return (
             <motion.div key={item.path} {...cardMotion(index)}>

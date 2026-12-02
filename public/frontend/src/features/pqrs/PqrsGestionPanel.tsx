@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   X,
   Send,
@@ -20,7 +20,6 @@ import {
   XCircle,
   Sparkles,
   Copy,
-  ArrowLeft,
 } from "lucide-react";
 import { pqrsAiApi } from "@/core/api/ai/pqrs";
 import AIDraftPanel from "@/components/ai/AIDraftPanel";
@@ -40,7 +39,6 @@ import { useAuthStore, primaryRole, canAccess, PERM } from "@/core/auth/store";
 import { formatFechaHoraCO } from "@/core/datetime";
 import { useInvalidatePqrs } from "@/core/api/hooks/usePqrs";
 import { PqrsLoading } from "./components/PqrsUi";
-import { usePqrsHeaderActions } from "./PqrsHeaderActionsContext";
 import PQRSAssignmentPanel from "./PQRSAssignmentPanel";
 import PQRSUserAssignmentPanel from "./PQRSUserAssignmentPanel";
 import EmailFirmaPanel from "./EmailFirmaPanel";
@@ -58,11 +56,19 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export default function PQRSDetailPage() {
-  const { id } = useParams();
-  const pqrsId = Number(id);
+/**
+ * Gestión de la solicitud ciudadana (PQRS) dentro del detalle del radicado de la Ventanilla Única:
+ * asignación, delegación, respuesta (correo/Gmail/IA), reapertura, cierre, correos, firma e historial.
+ */
+export default function PqrsGestionPanel({
+  pqrsId,
+  onChanged,
+}: {
+  pqrsId: number;
+  /** Se invoca tras cualquier cambio para que el radicado se vuelva a consultar. */
+  onChanged?: () => void;
+}) {
   const invalidatePqrs = useInvalidatePqrs();
-  const { setHeaderActions } = usePqrsHeaderActions();
   const { user } = useAuthStore();
   const role = primaryRole(user);
 
@@ -240,34 +246,13 @@ export default function PQRSDetailPage() {
       const updated = await fn();
       setData(updated);
       invalidatePqrs();
+      onChanged?.();
     } catch (e) {
       setErr(formatApiError(e, "Error."));
     } finally {
       setBusy(false);
     }
   }
-
-  useEffect(() => {
-    setHeaderActions(
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/pqrs/solicitudes"
-          className="flex items-center gap-1.5 rounded-[0.3rem] border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-        >
-          <ArrowLeft className="h-4 w-4" /> Volver
-        </Link>
-        {canAdmin && data && !estadoFinal && (
-          <Link
-            to={`/pqrs/${data.id}/editar`}
-            className="flex items-center gap-1.5 rounded-[0.3rem] border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            <Pencil className="h-4 w-4" /> Editar
-          </Link>
-        )}
-      </div>,
-    );
-    return () => setHeaderActions(null);
-  }, [setHeaderActions, canAdmin, data, estadoFinal]);
 
   if (!Number.isFinite(pqrsId)) {
     return (
@@ -283,41 +268,37 @@ export default function PQRSDetailPage() {
 
   return (
     <div className="space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-[#1c2536] px-6 py-4 text-white shadow-sm">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold">
-                {loading ? "Cargando…" : data?.numero_radicado}
-                {esAnonima && !loading && (
-                  <span className="inline-flex items-center gap-1 rounded bg-slate-600 px-1.5 py-0.5 text-[0.65rem] font-medium">
-                    <Lock className="h-3 w-3" /> Anónima
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#1c2536] px-5 py-3 text-white shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold">Solicitud ciudadana</span>
+            {esAnonima && !loading && (
+              <span className="inline-flex items-center gap-1 rounded bg-slate-600 px-1.5 py-0.5 text-[0.65rem] font-medium">
+                <Lock className="h-3 w-3" /> Anónima
+              </span>
+            )}
+            {data && (
+              <>
+                <span className="text-white/80">{TIPO_SOLICITUD_LABEL[data.tipo_solicitud]}</span>
+                {data.radicado_historico && data.radicado_historico !== data.numero_radicado && (
+                  <span className="text-xs text-white/70" title="Identificador anterior a la radicación central">
+                    ID histórico: {data.radicado_historico}
                   </span>
                 )}
-              </h2>
-              {data && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-white/80">
-                  <span>{TIPO_SOLICITUD_LABEL[data.tipo_solicitud]}</span>
-                  {data.radicado_historico && data.radicado_historico !== data.numero_radicado && (
-                    <span title="Identificador anterior a la radicación central">
-                      ID histórico: {data.radicado_historico}
-                    </span>
-                  )}
-                  {data.correspondencia_id && (
-                    <Link to={`/correspondencia/${data.correspondencia_id}`} className="underline">
-                      Radicado oficial (Correspondencia)
-                    </Link>
-                  )}
-                  {data.expediente_id && (
-                    <Link to={`/gestion-documental/expedientes/${data.expediente_id}`} className="underline">
-                      Expediente {data.expediente_codigo}
-                    </Link>
-                  )}
-                  <span className={`rounded px-1.5 py-0.5 font-medium ${ESTADO_LABEL[data.estado].color}`}>
-                    {ESTADO_LABEL[data.estado].label}
-                  </span>
-                </div>
-              )}
-            </div>
+                <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${ESTADO_LABEL[data.estado].color}`}>
+                  {ESTADO_LABEL[data.estado].label}
+                </span>
+              </>
+            )}
           </div>
+          {canAdmin && data && !estadoFinal && (
+            <Link
+              to={`/ventanilla/pqrs/${data.id}/editar`}
+              className="flex items-center gap-1.5 rounded-[0.3rem] border border-white/30 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+            >
+              <Pencil className="h-3.5 w-3.5" /> Editar solicitud
+            </Link>
+          )}
+        </div>
 
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6">

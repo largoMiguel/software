@@ -13,13 +13,10 @@ import { firstAccessibleRoute, needsEntitySelection, useAuthStore } from "@/core
 
 const WelcomePage = lazy(() => import("@/features/auth/WelcomePage"));
 const SinAccesoPage = lazy(() => import("@/features/auth/SinAccesoPage"));
-const PqrsLayout = lazy(() => import("@/features/pqrs/PqrsLayout"));
-const PQRSDashboard = lazy(() => import("@/features/pqrs/PQRSDashboard"));
-const PQRSListPage = lazy(() => import("@/features/pqrs/PQRSListPage"));
 const PQRSNuevaPage = lazy(() => import("@/features/pqrs/PQRSNuevaPage"));
-const PQRSDetailPage = lazy(() => import("@/features/pqrs/PQRSDetailPage"));
 const PQRSEditPage = lazy(() => import("@/features/pqrs/PQRSEditPage"));
-const PQRSInformesPage = lazy(() => import("@/features/pqrs/PQRSInformesPage"));
+const PqrsRedirect = lazy(() => import("@/features/correspondencia/PqrsRedirect"));
+const LegacyVentanillaRedirect = lazy(() => import("@/features/correspondencia/LegacyVentanillaRedirect"));
 const UsersPage = lazy(() => import("@/features/users/UsersPage"));
 const SuperAdminEntitiesPage = lazy(() => import("@/features/superadmin/EntitiesPage"));
 const EntityDetailPage = lazy(() => import("@/features/superadmin/EntityDetailPage"));
@@ -33,10 +30,10 @@ const FuncionariosPage = lazy(() => import("@/features/asistencia/FuncionariosPa
 const EquiposPage = lazy(() => import("@/features/asistencia/EquiposPage"));
 const RegistrosPage = lazy(() => import("@/features/asistencia/RegistrosPage"));
 const CorrespondenciaLayout = lazy(() => import("@/features/correspondencia/CorrespondenciaLayout"));
-const CorrespondenciaDashboard = lazy(() => import("@/features/correspondencia/CorrespondenciaDashboard"));
+const VentanillaResumenPage = lazy(() => import("@/features/correspondencia/VentanillaResumenPage"));
 const CorrespondenciaListPage = lazy(() => import("@/features/correspondencia/CorrespondenciaListPage"));
 const CorrespondenciaDetailPage = lazy(() => import("@/features/correspondencia/CorrespondenciaDetailPage"));
-const CorrespondenciaInformesPage = lazy(() => import("@/features/correspondencia/CorrespondenciaInformesPage"));
+const VentanillaInformesPage = lazy(() => import("@/features/correspondencia/VentanillaInformesPage"));
 const CorrespondenciaVentanillaPage = lazy(() => import("@/features/correspondencia/CorrespondenciaVentanillaPage"));
 const CorrespondenciaActosPage = lazy(() => import("@/features/correspondencia/CorrespondenciaActosPage"));
 const PlanesLayout = lazy(() => import("@/features/planes/PlanesLayout"));
@@ -183,20 +180,6 @@ export default function App(): ReactElement {
             <Route path="/sin-acceso" element={<SinAccesoPage />} />
             <Route path="/configuracion/correo" element={<CorreoInstitucionalPage />} />
 
-            <Route element={<ModuleRouteGuard moduleKey="pqrs" />}>
-              <Route path="/pqrs" element={<PqrsLayout />}>
-                <Route index element={<PQRSDashboard />} />
-                <Route path="solicitudes" element={<PQRSListPage />} />
-                <Route path="nueva" element={<PQRSNuevaPage />} />
-                <Route element={<ModuleRouteGuard moduleKey="reports_pdf" />}>
-                  <Route path="informes" element={<PQRSInformesPage />} />
-                </Route>
-                <Route path=":id/editar" element={<PQRSEditPage />} />
-                <Route path=":id" element={<PQRSDetailPage />} />
-              </Route>
-              <Route path="/dashboard" element={<Navigate to="/pqrs" replace />} />
-            </Route>
-
             <Route element={<ModuleRouteGuard moduleKey="pdm" />}>
               <Route path="/pdm" element={<PdmLayout />}>
                 <Route index element={<PdmDashboardPage />} />
@@ -210,7 +193,13 @@ export default function App(): ReactElement {
               </Route>
             </Route>
 
-            <Route path="/informes" element={<Navigate to="/pqrs/informes" replace />} />
+            {/* Alias de rutas anteriores (PQRS y Correspondencia) → Ventanilla Única */}
+            <Route path="/pqrs/*" element={<LegacyVentanillaRedirect />} />
+            <Route path="/pqrs" element={<LegacyVentanillaRedirect />} />
+            <Route path="/correspondencia/*" element={<LegacyVentanillaRedirect />} />
+            <Route path="/correspondencia" element={<LegacyVentanillaRedirect />} />
+            <Route path="/dashboard" element={<LegacyVentanillaRedirect />} />
+            <Route path="/informes" element={<LegacyVentanillaRedirect />} />
 
             <Route element={<ModuleRouteGuard moduleKey="asistencia" />}>
               <Route path="/asistencia" element={<AsistenciaLayout />}>
@@ -221,29 +210,28 @@ export default function App(): ReactElement {
               </Route>
             </Route>
 
-            <Route element={<ModuleRouteGuard moduleKey="correspondencia" />}>
-              <Route path="/correspondencia" element={<CorrespondenciaLayout />}>
-                <Route index element={<CorrespondenciaDashboard />} />
-                <Route path="ventanilla" element={<CorrespondenciaVentanillaPage />} />
-                <Route path="entrada" element={<CorrespondenciaListPage sentido="entrada" />} />
-                <Route path="salida" element={<CorrespondenciaListPage sentido="salida" />} />
-                <Route path="internas" element={<CorrespondenciaListPage sentido="interna" />} />
+            <Route element={<ModuleRouteGuard moduleKey="ventanilla_unica" />}>
+              <Route path="/ventanilla" element={<CorrespondenciaLayout />}>
+                <Route index element={<CorrespondenciaVentanillaPage />} />
+                <Route path="resumen" element={<VentanillaResumenPage />} />
                 <Route
                   path="pendientes"
-                  element={<CorrespondenciaListPage preset={{ pendientes: "true" }} mostrarSla={false} puedeRadicar={false} />}
+                  element={<CorrespondenciaListPage preset={{ pendientes: "true" }} mostrarSla={false} />}
                 />
-                <Route path="mis" element={<CorrespondenciaListPage preset={{ mis: "1" }} puedeRadicar={false} />} />
+                <Route path="mis" element={<CorrespondenciaListPage preset={{ mis: "1" }} />} />
                 <Route
                   path="seguimiento"
-                  element={<CorrespondenciaListPage preset={{ vencidos: "true" }} titulo="Trámites con término vencido" puedeRadicar={false} />}
+                  element={<CorrespondenciaListPage preset={{ vencidos: "true" }} titulo="Trámites con término vencido" />}
                 />
                 <Route path="actos" element={<CorrespondenciaActosPage />} />
                 <Route
                   path="anuladas"
-                  element={<CorrespondenciaListPage preset={{ estado: "anulada" }} mostrarSla={false} puedeRadicar={false} />}
+                  element={<CorrespondenciaListPage preset={{ estado: "anulada" }} mostrarSla={false} />}
                 />
-                <Route path="todas" element={<CorrespondenciaListPage />} />
-                <Route path="informes" element={<CorrespondenciaInformesPage />} />
+                <Route path="informes" element={<VentanillaInformesPage />} />
+                <Route path="pqrs/nueva" element={<PQRSNuevaPage />} />
+                <Route path="pqrs/:id/editar" element={<PQRSEditPage />} />
+                <Route path="pqrs/:id" element={<PqrsRedirect />} />
                 <Route path=":id" element={<CorrespondenciaDetailPage />} />
               </Route>
             </Route>

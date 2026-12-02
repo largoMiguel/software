@@ -16,7 +16,7 @@ class ConsultaPdmRoleTests(TestCase):
             name="Entidad Test",
             slug="entidad-test-consulta",
             enable_pdm=True,
-            enable_pqrs=True,
+            enable_ventanilla_unica=True,
         )
         self.consulta = User.objects.create_user(
             email="consulta@example.com",

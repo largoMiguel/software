@@ -44,7 +44,7 @@ export interface AuthEntity {
   slug: string;
   is_active: boolean;
   logo_url: string | null;
-  enable_pqrs: boolean;
+  enable_ventanilla_unica: boolean;
   enable_users_admin: boolean;
   enable_reports_pdf: boolean;
   enable_ai_reports: boolean;
@@ -54,7 +54,6 @@ export interface AuthEntity {
   enable_pdm_chat: boolean;
   enable_asistencia: boolean;
   asistencias_por_dia?: number;
-  enable_correspondencia: boolean;
   enable_presupuesto: boolean;
   enable_gestion_documental: boolean;
   enable_pic: boolean;

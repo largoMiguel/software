@@ -14,7 +14,7 @@ export function getEntityCopilotModules(
 ): CopilotModuleKey[] {
   if (!entity) return [];
   const modules: CopilotModuleKey[] = [];
-  if (entity.enable_pqrs) modules.push("pqrs");
+  if (entity.enable_ventanilla_unica) modules.push("pqrs");
   if (entity.enable_pdm) modules.push("pdm");
   return modules;
 }
@@ -26,6 +26,7 @@ export function copilotModulesLabel(modules: CopilotModuleKey[]): string {
 function isPqrsCopilotRoute(pathname: string): boolean {
   return (
     pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/ventanilla") ||
     pathname.startsWith("/pqrs") ||
     pathname.startsWith("/informes")
   );

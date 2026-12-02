@@ -18,7 +18,7 @@ def alertar_vencimientos_correspondencia(dias_aviso: int = 3) -> int:
     ahora = timezone.now()
     limite = ahora + timedelta(days=dias_aviso)
     total = 0
-    for entity in Entity.objects.filter(enable_correspondencia=True):
+    for entity in Entity.objects.filter(enable_ventanilla_unica=True):
         qs = Correspondencia.objects.filter(
             entity=entity,
             estado__in=list(ESTADOS_ABIERTOS),

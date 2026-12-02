@@ -157,7 +157,7 @@ export default function PQRSNuevaPage() {
   }
   function onCreated() {
     invalidatePqrs();
-    navigate("/pqrs/solicitudes");
+    navigate("/ventanilla?origen=pqrs");
   }
   const user = useAuthStore((s) => s.user);
   const aiEnabled = useMemo(
@@ -329,7 +329,7 @@ export default function PQRSNuevaPage() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
         <Link
-          to="/pqrs/solicitudes"
+          to="/ventanilla?origen=pqrs"
           className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-[#0e7490]"
         >
           <ArrowLeft className="h-4 w-4" />

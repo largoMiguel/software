@@ -28,7 +28,7 @@ class PqrsBase(TestCase):
 
     def setUp(self):
         self.entity = Entity.objects.create(
-            name="E", code="E1", slug="e1", enable_pqrs=True, enable_correspondencia=True
+            name="E", code="E1", slug="e1", enable_ventanilla_unica=True
         )
         self.sec = Secretaria.objects.create(entity=self.entity, nombre="Hacienda")
         g = Group.objects.create(name="admin")
@@ -80,7 +80,7 @@ class RadicacionCentralTests(PqrsBase):
         self.assertFalse(corr.clasificacion_validada)
 
     def test_historico_se_conserva_y_unicidad_por_entidad(self):
-        otra = Entity.objects.create(name="O", code="O", slug="o", enable_pqrs=True)
+        otra = Entity.objects.create(name="O", code="O", slug="o", enable_ventanilla_unica=True)
         PQRS.objects.create(entity=self.entity, numero_radicado="PQRS-1-20200101-001",
                             radicado_historico="PQRS-1-20200101-001", asunto="h", descripcion="h")
         PQRS.objects.create(entity=otra, numero_radicado="PQRS-1-20200101-001",

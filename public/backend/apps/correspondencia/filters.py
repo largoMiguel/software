@@ -22,6 +22,10 @@ class CorrespondenciaFilterSet(django_filters.FilterSet):
     expediente = django_filters.NumberFilter(field_name="expediente_id")
     sin_expediente = django_filters.BooleanFilter(method="filter_sin_expediente")
     pendientes = django_filters.BooleanFilter(method="filter_pendientes")
+    origen = django_filters.CharFilter(method="filter_origen")
+    pqrs_estado = django_filters.CharFilter(field_name="pqrs__estado")
+    pqrs_abiertas = django_filters.BooleanFilter(method="filter_pqrs_abiertas")
+    funcionario = django_filters.NumberFilter(method="filter_funcionario")
     incluir_anuladas = django_filters.BooleanFilter(method="filter_noop")
     search = django_filters.CharFilter(method="filter_search")
     fecha_desde = django_filters.IsoDateTimeFilter(field_name="fecha_radicacion", lookup_expr="gte")
@@ -42,6 +46,30 @@ class CorrespondenciaFilterSet(django_filters.FilterSet):
         ).lower() not in {"1", "true"}:
             qs = qs.exclude(estado=EstadoCorrespondencia.ANULADA)
         return qs
+
+    def filter_origen(self, qs, name, value):
+        """origen=pqrs → solo solicitudes ciudadanas; origen=ventanilla → sin PQRS."""
+        value = (value or "").strip().lower()
+        if value == "pqrs":
+            return qs.filter(pqrs__isnull=False)
+        if value == "ventanilla":
+            return qs.filter(pqrs__isnull=True)
+        return qs
+
+    def filter_pqrs_abiertas(self, qs, name, value):
+        if not value:
+            return qs
+        return qs.filter(
+            pqrs__estado__in=["recibida", "asignada", "en_proceso", "rechazada_asignacion"]
+        )
+
+    def filter_funcionario(self, qs, name, value):
+        if not value:
+            return qs
+        return qs.filter(
+            Q(assigned_to_id=value) | Q(distribuciones__funcionario_id=value)
+            | Q(pqrs__assigned_users__id=value)
+        ).distinct()
 
     def filter_noop(self, qs, name, value):
         return qs

@@ -15,7 +15,7 @@ export default function PqrsAIInsights({
   className,
   onInsightClick,
 }: Props) {
-  const enabled = Boolean(useAuthStore((s) => s.user?.entity?.enable_pqrs));
+  const enabled = Boolean(useAuthStore((s) => s.user?.entity?.enable_ventanilla_unica));
   const { data, isLoading, isError } = usePqrsInsights(enabled);
 
   if (!enabled) return null;

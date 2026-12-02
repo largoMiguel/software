@@ -23,6 +23,16 @@ def _is_contratista(user) -> bool:
     return "contratista" in user_roles(user)
 
 
+def _is_ciudadano(user) -> bool:
+    roles = user_roles(user)
+    return "ciudadano" in roles and not ({"admin", "secretario", "contratista"} & roles)
+
+
+def is_operador(user) -> bool:
+    """Funcionario que opera la ventanilla (admin, secretario o contratista)."""
+    return bool({"admin", "secretario", "contratista"} & user_roles(user))
+
+
 def ensure_correspondencia_access(user, entity: Entity) -> None:
     if is_platform_superadmin(user):
         raise PermissionDenied("El superadministrador no opera el módulo de correspondencia.")
@@ -30,12 +40,12 @@ def ensure_correspondencia_access(user, entity: Entity) -> None:
         raise PermissionDenied("No tiene permisos para gestionar esta entidad.")
     require_user_module(
         user,
-        "correspondencia",
-        message="El módulo Correspondencia no está habilitado.",
+        "ventanilla_unica",
+        message="El módulo Ventanilla Única no está habilitado.",
     )
     roles = user_roles(user)
-    if not ({"admin", "secretario", "contratista"} & roles):
-        raise PermissionDenied("Solo administradores, secretarios y contratistas pueden operar correspondencia.")
+    if not ({"admin", "secretario", "contratista", "ciudadano"} & roles):
+        raise PermissionDenied("Sin permisos para operar la Ventanilla Única.")
 
 
 def _visible_q(user) -> Q:
@@ -53,9 +63,12 @@ def _visible_q(user) -> Q:
 def correspondencia_queryset(user, entity: Entity) -> QuerySet[Correspondencia]:
     qs = (
         Correspondencia.objects.filter(entity=entity)
-        .select_related("secretaria", "assigned_to", "created_by", "expediente")
+        .select_related("secretaria", "assigned_to", "created_by", "expediente", "pqrs")
         .order_by("-fecha_radicacion", "-id")
     )
+    if _is_ciudadano(user):
+        # El ciudadano solo ve sus propias solicitudes (PQRS) radicadas.
+        return qs.filter(pqrs__created_by_id=user.id)
     if _is_admin(user):
         return qs
     if _is_secretario(user):

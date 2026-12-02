@@ -19,6 +19,7 @@ import { formatApiError } from "@/core/api/errors";
 import { gestionDocumentalApi, type ExpedienteListItem, type SerieDocumental } from "@/core/api/gestionDocumental";
 import { usersApi, type AppUser } from "@/core/api/users";
 import { primaryRole, useAuthStore } from "@/core/auth/store";
+import PqrsGestionPanel from "@/features/pqrs/PqrsGestionPanel";
 import { EstadoBadge, slaBadge } from "./CorrespondenciaListPage";
 
 const input = "w-full rounded-[0.3rem] border border-slate-300 px-3 py-2 text-sm";
@@ -180,6 +181,8 @@ export default function CorrespondenciaDetailPage() {
   if (!item) return null;
 
   const anulada = item.estado === "anulada";
+  const esPqrs = item.pqrs_id != null;
+  const esCiudadano = role === "ciudadano";
   const esEntrada = item.sentido === "entrada";
   const operable = canOperate && !anulada;
   const mod = (k: typeof modal) => modal === k;
@@ -188,7 +191,7 @@ export default function CorrespondenciaDetailPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          to={`/correspondencia/${item.sentido === "salida" ? "salida" : item.sentido === "interna" ? "internas" : "entrada"}`}
+          to={`/ventanilla${item.sentido === "salida" ? "?sentido=salida" : item.sentido === "interna" ? "?sentido=interna" : item.pqrs_id ? "?origen=pqrs" : "?sentido=entrada"}`}
           className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-[#0e7490]"
         >
           <ArrowLeft className="h-4 w-4" /> Volver
@@ -281,17 +284,14 @@ export default function CorrespondenciaDetailPage() {
               </button>
             ) : null}
           </Field>
-          {item.pqrs_id && (
-            <Field label="PQRS">
-              <Link to={`/pqrs/${item.pqrs_id}`} className="text-[#0e7490] hover:underline">
-                Ver solicitud ciudadana
-              </Link>
-            </Field>
-          )}
         </div>
       </div>
 
-      {operable && (
+      {esPqrs && item.pqrs_id && (
+        <PqrsGestionPanel pqrsId={item.pqrs_id} onChanged={() => void load()} />
+      )}
+
+      {operable && !esPqrs && (
         <div className="grid gap-6 lg:grid-cols-2">
           {esEntrada && (
             <Card title="Clasificación">
@@ -453,7 +453,7 @@ export default function CorrespondenciaDetailPage() {
         )}
       </Card>
 
-      {operable && (
+      {operable && !esPqrs && (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card title="Estado del trámite">
             <div className="space-y-3 text-sm">
@@ -559,7 +559,7 @@ export default function CorrespondenciaDetailPage() {
               return (
                 <li key={r.id}>
                   <span className="text-slate-500">{r.tipo_label}: </span>
-                  <Link to={`/correspondencia/${otro.id}`} className="font-mono text-[#0e7490] hover:underline">
+                  <Link to={`/ventanilla/${otro.id}`} className="font-mono text-[#0e7490] hover:underline">
                     {otro.rad}
                   </Link>
                 </li>
@@ -571,7 +571,7 @@ export default function CorrespondenciaDetailPage() {
 
       <Card title="Anexos">
         <div className="mb-3 flex flex-wrap gap-2">
-          {!anulada &&
+          {!anulada && !esCiudadano &&
             [
               ["solicitud", "Solicitud"],
               ["respuesta", "Respuesta"],

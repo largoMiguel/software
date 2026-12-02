@@ -15,7 +15,7 @@ export default function PqrsAICommandBar({
   onResultClick,
   className,
 }: Props) {
-  const enabled = Boolean(useAuthStore((s) => s.user?.entity?.enable_pqrs));
+  const enabled = Boolean(useAuthStore((s) => s.user?.entity?.enable_ventanilla_unica));
 
   if (!enabled) return null;
 

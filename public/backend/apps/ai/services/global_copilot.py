@@ -54,7 +54,7 @@ PDM_ANOMALY_TOOL = {
 def _tools_for_entity(entity: Entity) -> list:
     """Herramientas según módulos activos de la entidad."""
     tools: list = []
-    if entity.enable_pqrs:
+    if entity.enable_ventanilla_unica:
         tools.extend(PQRS_TOOLS)
     if entity.enable_pdm:
         tools.append(PDM_ANOMALY_TOOL)
@@ -64,7 +64,7 @@ def _tools_for_entity(entity: Entity) -> list:
 
 def _system_prompt(entity: Entity) -> str:
     parts = [f"Eres el copiloto inteligente de SoftOne para {entity.name}."]
-    if entity.enable_pqrs:
+    if entity.enable_ventanilla_unica:
         parts.append(
             "Puedes consultar el módulo PQRS (cumplimiento SLA, riesgos, radicados)."
         )
@@ -72,7 +72,7 @@ def _system_prompt(entity: Entity) -> str:
         parts.append(
             "Puedes consultar el Plan de Desarrollo Municipal (productos, ejecución, anomalías)."
         )
-    if entity.enable_pqrs and entity.enable_pdm:
+    if entity.enable_ventanilla_unica and entity.enable_pdm:
         parts.append(
             "Cruza información cuando sea útil (ej. quejas de infraestructura vs productos atrasados)."
         )
@@ -81,7 +81,7 @@ def _system_prompt(entity: Entity) -> str:
 
 
 def _execute_global_tool(entity: Entity, name: str, args: dict) -> tuple[str, list]:
-    if name in ("pqrs_compliance", "pqrs_sla_risks") and not entity.enable_pqrs:
+    if name in ("pqrs_compliance", "pqrs_sla_risks") and not entity.enable_ventanilla_unica:
         return json.dumps({"error": "Módulo PQRS no habilitado para esta entidad."}), []
     if name == "pqrs_compliance":
         return json.dumps(compute_compliance_stats(entity.id), ensure_ascii=False, default=str), []

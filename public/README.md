@@ -10,7 +10,7 @@ Aplicación full-stack lista para producción.
 - **Multi-tenancy:** entidades (municipios/organismos) + secretarías + módulos habilitables por entidad
 - **Multi-entidad:** un usuario puede pertenecer a varias entidades (`UserEntityMembership`); la entidad activa se envía con la cabecera `X-Entity-Id` (selector al iniciar sesión si tiene más de una)
 - **Jerarquía de delegación:** admin → secretario → contratista (supervisor en membresía, sub-asignación PQRS/PDM, módulos en cascada)
-- **Módulo PQRS:** Gestión de Peticiones, Quejas, Reclamos, Sugerencias y Denuncias (Ley 1755 de 2015)
+- **Ventanilla Única:** módulo único que unifica la radicación oficial de Correspondencia (entrada, salida, interna) y la gestión de PQRS (Ley 1755 de 2015) en una sola bandeja y un solo flujo; consecutivos anuales por entidad (`E-`, `S-`, `I-<dep>`) y una sola bandera de entidad (`enable_ventanilla_unica`)
 - **Portal ciudadano:** formulario público por entidad (`/portal/:slug`) sin autenticación
 - **IA:** OpenAI (`gpt-4o-mini` por defecto) para extracción y clasificación automática de PQRS a partir de texto o documentos adjuntos
 - **Reverse proxy:** Nginx (Docker)
@@ -36,7 +36,7 @@ software/public/
 │   │   ├── entities/              # Entidades + Secretarías (multi-tenancy)
 │   │   ├── ai/                    # Capa IA transversal: auditoría de llamadas, prompts versionados,
 │   │   │                          #   embeddings (pgvector), alertas/insights, copiloto interno
-│   │   ├── pqrs/                  # Módulo PQRS completo
+│   │   ├── pqrs/                  # Solicitudes ciudadanas (extensión de un radicado de entrada)
 │   │   │   ├── models.py          # PQRS, AsignacionAuditoria, PQRSArchivo
 │   │   │   ├── views.py           # ViewSet + acciones: asignar, responder, auto-create (IA)
 │   │   │   ├── public_views.py · public_urls.py   # API pública del portal ciudadano
@@ -50,7 +50,7 @@ software/public/
 │   │   ├── secop/                 # Contratación SECOP I/II
 │   │   ├── planes/                # Planes Institucionales (Decreto 612) + informes
 │   │   ├── gestion_documental/    # SGDEA (Ley 594 / AGN 001-2024)
-│   │   ├── correspondencia/       # Radicación de correspondencia entrante/saliente + anexos
+│   │   ├── correspondencia/       # Ventanilla Única: radicación central, distribución, salidas, anulación, actos
 │   │   ├── asistencia/            # Control de asistencia: funcionarios, kiosco, reconocimiento facial
 │   │   ├── pic/                   # PIC — Plan de Intervenciones Colectivas
 │   │   └── common/
@@ -73,13 +73,13 @@ software/public/
 │   │   │   ├── superadmin/        # EntitiesPage · EntityDetailPage
 │   │   │   ├── users/             # UsersPage
 │   │   │   ├── settings/          # CorreoInstitucionalPage (conectar Gmail)
-│   │   │   ├── pqrs/              # Layout · Dashboard · List/Detail/Nueva/Edit · Informes · PublicPQRSPortal
+│   │   │   ├── pqrs/              # Panel de gestión PQRS (se incrusta en el detalle) · Nueva/Edit · Dashboard · Informes · PublicPQRSPortal
 │   │   │   ├── pdm/               # Productos · Proyectos · Análisis · Informes · import Excel (worker)
 │   │   │   ├── pdmchat/           # PublicPdmChatPage (chat IA PDM público)
 │   │   │   ├── secop/             # Contratación
 │   │   │   ├── planes/            # Planes 612 · Cronograma · Informe trimestral
 │   │   │   ├── gestion-documental/ # Clasificación · Expedientes · Inventario · Transferencias · Instrumentos
-│   │   │   ├── correspondencia/   # Dashboard · Lista · Detalle · Informes
+│   │   │   ├── correspondencia/   # Ventanilla Única (/ventanilla): bandeja única · Detalle (con gestión PQRS) · Resumen · Actos · Informes
 │   │   │   ├── asistencia/        # Dashboard · Funcionarios · Equipos · Registros
 │   │   │   ├── kiosk/             # KioskPage (marcación de asistencia en equipo dedicado)
 │   │   │   └── pic/               # Actividades · Encargados · carga Excel
@@ -115,12 +115,11 @@ software/public/
 
 | Módulo | Descripción |
 |--------|-------------|
-| PQRS | Ley 1755 — portal ciudadano, ingreso IMAP/Gmail, IA |
+| Ventanilla Única | Radicación oficial única (Correspondencia + PQRS Ley 1755): portal ciudadano, IMAP/Gmail, IA, distribución, respuesta y envío |
 | PDM | Plan de desarrollo, PIIP, informes |
 | SECOP | Contratación I/II |
 | Planes | Decreto 612 — cronograma, evidencias, informe trimestral |
 | Gestión documental | SGDEA — Ley 594 / AGN (TRD/CCD, expedientes, FUID, transferencias) |
-| Correspondencia | Radicación entrante/saliente, anexos, trazabilidad |
 | Asistencia | Funcionarios, kiosco y reconocimiento facial |
 | PIC | Intervenciones colectivas |
 | Chat IA PDM | Widget público |

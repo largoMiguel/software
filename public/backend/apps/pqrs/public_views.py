@@ -42,7 +42,7 @@ def _resolve_entity(ref: str):
         raise NotFound("Entidad no encontrada.")
     if not entity.is_active:
         raise PermissionDenied("Esta entidad no está activa.")
-    if not entity.enable_pqrs:
+    if not entity.enable_ventanilla_unica:
         raise PermissionDenied("El módulo PQRS no está habilitado para esta entidad.")
     return entity
 
@@ -68,7 +68,8 @@ class PublicEntityInfoView(APIView):
                 "email": entity.email,
                 "description": entity.description,
                 "horario_atencion": entity.horario_atencion,
-                "enable_pqrs": entity.enable_pqrs,
+                "enable_pqrs": entity.enable_ventanilla_unica,  # alias (compatibilidad)
+                "enable_ventanilla_unica": entity.enable_ventanilla_unica,
                 "enable_ai_reports": entity.enable_ai_reports,
             }
         )

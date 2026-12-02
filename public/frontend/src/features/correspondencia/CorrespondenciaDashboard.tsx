@@ -106,12 +106,12 @@ export default function CorrespondenciaDashboard() {
       <div className="grid gap-4 sm:grid-cols-3">
         {[
           {
-            to: "/correspondencia/pendientes",
+            to: "/ventanilla/pendientes",
             title: "Por clasificar y distribuir",
             sub: `${stats.pendientes_clasificacion} por clasificar · ${stats.pendientes_distribucion} por distribuir`,
           },
-          { to: "/correspondencia/ventanilla", title: "Ventanilla Única", sub: "Radicar entrada, salida o interna" },
-          { to: "/correspondencia/seguimiento", title: "Seguimiento", sub: `${stats.vencidas} vencidas · ${stats.anuladas} anuladas` },
+          { to: "/ventanilla", title: "Ventanilla Única", sub: "Radicar entrada, salida o interna" },
+          { to: "/ventanilla/seguimiento", title: "Seguimiento", sub: `${stats.vencidas} vencidas · ${stats.anuladas} anuladas` },
         ].map((item) => (
           <Link
             key={item.to}

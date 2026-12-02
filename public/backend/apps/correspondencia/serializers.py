@@ -178,6 +178,8 @@ class CorrespondenciaListSerializer(serializers.ModelSerializer):
     canal_label = serializers.CharField(source="get_canal_display", read_only=True)
     expediente_codigo = serializers.CharField(source="expediente.codigo", read_only=True, default=None)
     pqrs_id = serializers.SerializerMethodField()
+    pqrs_estado = serializers.SerializerMethodField()
+    tipo_solicitud = serializers.SerializerMethodField()
 
     class Meta:
         model = Correspondencia
@@ -214,6 +216,8 @@ class CorrespondenciaListSerializer(serializers.ModelSerializer):
             "expediente_codigo",
             "clasificacion_validada",
             "pqrs_id",
+            "pqrs_estado",
+            "tipo_solicitud",
             "anonimo",
             "created_at",
         )
@@ -221,9 +225,23 @@ class CorrespondenciaListSerializer(serializers.ModelSerializer):
     def get_sla_status(self, obj) -> str:
         return obj.sla_status()
 
+    def _pqrs(self, obj):
+        try:
+            return obj.pqrs
+        except Exception:  # noqa: BLE001 (RelatedObjectDoesNotExist)
+            return None
+
     def get_pqrs_id(self, obj):
-        pq = getattr(obj, "pqrs", None) if hasattr(obj, "pqrs") else None
+        pq = self._pqrs(obj)
         return pq.id if pq else None
+
+    def get_pqrs_estado(self, obj):
+        pq = self._pqrs(obj)
+        return pq.estado if pq else None
+
+    def get_tipo_solicitud(self, obj):
+        pq = self._pqrs(obj)
+        return pq.tipo_solicitud if pq else None
 
 
 class CorrespondenciaDetailSerializer(CorrespondenciaListSerializer):

@@ -6,11 +6,10 @@ import { accessibleNavRoutes, primaryRole, useAuthStore } from "@/core/auth/stor
 import { clearClientSession } from "@/core/auth/session";
 
 const MODULE_PREFETCH: Partial<Record<string, () => Promise<unknown>>> = {
-  pqrs: () => import("@/features/pqrs/PqrsLayout"),
+  ventanilla_unica: () => import("@/features/correspondencia/CorrespondenciaLayout"),
   pdm: () => import("@/features/pdm/PdmLayout"),
   planes_institucionales: () => import("@/features/planes/PlanesLayout"),
   asistencia: () => import("@/features/asistencia/AsistenciaLayout"),
-  correspondencia: () => import("@/features/correspondencia/CorrespondenciaLayout"),
   gestion_documental: () => import("@/features/gestion-documental/GestionDocumentalLayout"),
   pic: () => import("@/features/pic/PicLayout"),
   contratacion: () => import("@/features/secop/SecopLayout"),
@@ -19,11 +18,10 @@ const MODULE_PREFETCH: Partial<Record<string, () => Promise<unknown>>> = {
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   superadmin: Building2,
-  pqrs: FileText,
+  ventanilla_unica: Mail,
   pdm: BarChart3,
   planes_institucionales: ClipboardList,
   asistencia: Clock,
-  correspondencia: Mail,
   gestion_documental: Archive,
   pic: HeartPulse,
   contratacion: FileSearch,

@@ -53,6 +53,9 @@ class Entity(models.Model):
     docx_template_url = models.CharField(max_length=500, blank=True, null=True)
 
     is_active = models.BooleanField(default=True)
+    # Módulo único "Ventanilla Única" (absorbe PQRS y Correspondencia).
+    enable_ventanilla_unica = models.BooleanField(default=True)
+    # DEPRECADOS: se conservan solo para no perder datos; ya no se leen ni se exponen.
     enable_pqrs = models.BooleanField(default=True)
     enable_users_admin = models.BooleanField(default=True)
     enable_reports_pdf = models.BooleanField(default=False)
@@ -68,7 +71,7 @@ class Entity(models.Model):
         default=2,
         choices=((2, "2 (entrada y salida)"), (4, "4 (doble jornada)")),
     )
-    enable_correspondencia = models.BooleanField(default=True)
+    enable_correspondencia = models.BooleanField(default=True)  # deprecado (ver enable_ventanilla_unica)
     enable_presupuesto = models.BooleanField(default=True)
     enable_gestion_documental = models.BooleanField(default=False)
     enable_pic = models.BooleanField(default=False)
@@ -94,7 +97,7 @@ class Entity(models.Model):
     def enabled_modules(self) -> list[str]:
         mods = []
         flags = {
-            "pqrs": self.enable_pqrs,
+            "ventanilla_unica": self.enable_ventanilla_unica,
             "users_admin": self.enable_users_admin,
             "reports_pdf": self.enable_reports_pdf,
             "ai_reports": self.enable_ai_reports,
@@ -103,7 +106,6 @@ class Entity(models.Model):
             "pdm": self.enable_pdm,
             "pdm_chat": self.enable_pdm_chat,
             "asistencia": self.enable_asistencia,
-            "correspondencia": self.enable_correspondencia,
             "presupuesto": self.enable_presupuesto,
             "gestion_documental": self.enable_gestion_documental,
             "pic": self.enable_pic,

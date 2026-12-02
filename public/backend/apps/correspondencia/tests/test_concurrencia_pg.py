@@ -15,7 +15,7 @@ class RadicacionConcurrenteTests(TransactionTestCase):
     def test_hilos_simultaneos_obtienen_consecutivos_unicos(self):
         if connection.vendor != "postgresql":
             self.skipTest("Requiere PostgreSQL (select_for_update)")
-        entity = Entity.objects.create(name="C", code="C", slug="c", enable_correspondencia=True)
+        entity = Entity.objects.create(name="C", code="C", slug="c", enable_ventanilla_unica=True)
         errores: list[Exception] = []
 
         def radicar():

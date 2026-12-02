@@ -16,14 +16,14 @@ class EntityResolveTests(TestCase):
             slug="alcaldia-a",
             email="contacto@chiquiza-boyaca.gov.co",
             email_domains="chiquiza-boyaca.gov.co",
-            enable_pqrs=True,
+            enable_ventanilla_unica=True,
             enable_ai_reports=True,
         )
         self.entity_b = Entity.objects.create(
             name="Alcaldía B",
             code="B",
             slug="alcaldia-b",
-            enable_pqrs=True,
+            enable_ventanilla_unica=True,
         )
         self.user = User.objects.create_user(
             email="planeacion@chiquiza-boyaca.gov.co",

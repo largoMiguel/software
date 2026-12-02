@@ -185,7 +185,7 @@ function NewEntityModal({
     code: "",
     nit: "",
     is_active: true,
-    enable_pqrs: true,
+    enable_ventanilla_unica: true,
     enable_users_admin: true,
     enable_reports_pdf: false,
     enable_ai_reports: false,
@@ -193,7 +193,6 @@ function NewEntityModal({
     enable_contratacion: false,
     enable_pdm: false,
     enable_asistencia: false,
-    enable_correspondencia: false,
     enable_presupuesto: false,
     enable_gestion_documental: false,
   });

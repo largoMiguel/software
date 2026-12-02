@@ -165,7 +165,7 @@ class Correspondencia(models.Model):
         related_name="correspondencias",
         db_column="entity_id",
     )
-    numero_radicado = models.CharField(max_length=40)
+    numero_radicado = models.CharField(max_length=64)
     sentido = models.CharField(max_length=20, choices=SentidoCorrespondencia.choices)
     tipologia = models.CharField(
         max_length=40,

@@ -5,9 +5,9 @@ from .models import Entity, Secretaria
 
 @admin.register(Entity)
 class EntityAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "nit", "is_active", "enable_pqrs")
+    list_display = ("name", "code", "nit", "is_active", "enable_ventanilla_unica")
     search_fields = ("name", "code", "nit", "slug")
-    list_filter = ("is_active", "enable_pqrs")
+    list_filter = ("is_active", "enable_ventanilla_unica")
 
 
 @admin.register(Secretaria)

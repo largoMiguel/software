@@ -175,8 +175,8 @@ export default function PQRSEditPage() {
   return (
     <EditPQRSForm
       pqrs={pqrs}
-      onClose={() => navigate(`/pqrs/${pqrs.id}`)}
-      onSaved={(updated) => navigate(`/pqrs/${updated.id}`)}
+      onClose={() => navigate(`/ventanilla/pqrs/${pqrs.id}`)}
+      onSaved={(updated) => navigate(`/ventanilla/pqrs/${updated.id}`)}
     />
   );
 }
@@ -313,7 +313,7 @@ function EditPQRSForm({ pqrs, onClose, onSaved }: Props) {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
       <Link
-        to={`/pqrs/${pqrs.id}`}
+        to={`/ventanilla/pqrs/${pqrs.id}`}
         className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-[#0e7490]"
       >
         <ArrowLeft className="h-4 w-4" />

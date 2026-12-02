@@ -120,7 +120,7 @@ def _app_base_url() -> str:
 
 
 def _pqrs_detail_url(pqrs: PQRS) -> str:
-    return f"{_app_base_url()}/pqrs?id={pqrs.id}"
+    return f"{_app_base_url()}/ventanilla/pqrs/{pqrs.id}"
 
 
 def _email_cta_button(url: str, label: str) -> str:

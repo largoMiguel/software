@@ -55,7 +55,7 @@ def ensure_entity(user: User, google_email: str) -> Entity:
         raise PermissionError(
             "No se pudo determinar la entidad. Verifique dominio institucional y membresías."
         )
-    if not entity.is_active or not entity.enable_pqrs:
+    if not entity.is_active or not entity.enable_ventanilla_unica:
         raise PermissionError("Módulo PQRS no disponible para la entidad.")
     if not entity.enable_ai_reports:
         raise PermissionError("La entidad no tiene habilitados los reportes con IA.")

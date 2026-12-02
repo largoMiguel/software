@@ -249,7 +249,7 @@ export default function PublicPQRSPortal() {
     );
   }
 
-  if (!entity.enable_pqrs) {
+  if (!(entity.enable_ventanilla_unica ?? entity.enable_pqrs)) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center">
         <AlertCircle className="h-12 w-12 text-amber-400 mb-4" />

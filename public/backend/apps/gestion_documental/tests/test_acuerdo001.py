@@ -41,7 +41,7 @@ class GDBase(TestCase):
 
     def setUp(self):
         self.entity = Entity.objects.create(
-            name="E", code="E1", slug="e1", enable_gestion_documental=True, enable_correspondencia=True
+            name="E", code="E1", slug="e1", enable_gestion_documental=True, enable_ventanilla_unica=True
         )
         self.sec = Secretaria.objects.create(entity=self.entity, nombre="Hacienda")
         g = Group.objects.create(name="admin")

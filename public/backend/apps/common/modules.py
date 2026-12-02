@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied
 from apps.common.roles import primary_role
 
 ENTITY_MODULE_FLAGS = {
-    "pqrs": "enable_pqrs",
+    "ventanilla_unica": "enable_ventanilla_unica",
     "users_admin": "enable_users_admin",
     "reports_pdf": "enable_reports_pdf",
     "ai_reports": "enable_ai_reports",
@@ -16,7 +16,6 @@ ENTITY_MODULE_FLAGS = {
     "pdm": "enable_pdm",
     "pdm_chat": "enable_pdm_chat",
     "asistencia": "enable_asistencia",
-    "correspondencia": "enable_correspondencia",
     "presupuesto": "enable_presupuesto",
     "gestion_documental": "enable_gestion_documental",
     "pic": "enable_pic",

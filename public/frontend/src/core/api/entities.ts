@@ -18,7 +18,7 @@ export interface Entity {
   horario_atencion: string | null;
   tiempo_respuesta: string | null;
   is_active: boolean;
-  enable_pqrs: boolean;
+  enable_ventanilla_unica: boolean;
   enable_users_admin: boolean;
   enable_reports_pdf: boolean;
   enable_ai_reports: boolean;
@@ -30,7 +30,6 @@ export interface Entity {
   pdm_chat_sugerencias: string[] | null;
   enable_asistencia: boolean;
   asistencias_por_dia?: number;
-  enable_correspondencia: boolean;
   enable_presupuesto: boolean;
   enable_gestion_documental: boolean;
   enable_pic: boolean;

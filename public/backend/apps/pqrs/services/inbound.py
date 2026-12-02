@@ -213,7 +213,7 @@ def _registrar_correo(
 def _ensure_entity_ready(entity: Entity, *, require_ai: bool = False) -> str | None:
     if not entity.is_active:
         return "Entidad inactiva."
-    if not entity.enable_pqrs:
+    if not entity.enable_ventanilla_unica:
         return "Módulo PQRS deshabilitado para la entidad."
     if require_ai and not entity.enable_ai_reports:
         return "Módulo de IA no habilitado para la entidad."

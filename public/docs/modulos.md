@@ -2,7 +2,16 @@
 
 Documentación extendida de PQRS, PDM, SECOP, Planes, gestión documental, PIC y chat IA.
 
-## Módulo PQRS
+## Ventanilla Única (antes módulos PQRS y Correspondencia)
+
+Desde la fusión, PQRS y Correspondencia son **un solo módulo** (`enable_ventanilla_unica`, clave `ventanilla_unica`):
+una sola bandeja (`/ventanilla`), un solo radicado oficial y un solo detalle. Una solicitud ciudadana es una
+entrada con insignia PQRS; en su detalle se incrusta el panel de gestión (asignación, delegación, respuesta,
+correos, reapertura). Las URL antiguas (`/pqrs/*`, `/correspondencia/*`) redirigen a `/ventanilla`.
+Los endpoints de la API no cambian (`/api/v1/pqrs/`, `/api/v1/correspondencia/`). Las PQRS anteriores a la
+fusión se enlazaron a un registro de Correspondencia conservando su número de radicado.
+
+## Módulo PQRS (detalle de la gestión de solicitudes ciudadanas)
 
 Gestión completa del ciclo de vida de PQRS conforme a la Ley 1755 de 2015.
 

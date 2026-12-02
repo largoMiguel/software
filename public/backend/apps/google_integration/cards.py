@@ -138,7 +138,7 @@ def preview_card(
 
 
 def success_card(radicado: str, pqrs_id: int) -> dict[str, Any]:
-    url = f"{_app_base()}/pqrs/{pqrs_id}"
+    url = f"{_app_base()}/ventanilla/pqrs/{pqrs_id}"
     return card_update(
         section_header("✓ PQRS RADICADA", f"Radicado: <b>{radicado}</b>"),
         section_widgets(
@@ -152,7 +152,7 @@ def success_card(radicado: str, pqrs_id: int) -> dict[str, Any]:
 
 
 def duplicate_card(radicado: str, pqrs_id: int) -> dict[str, Any]:
-    url = f"{_app_base()}/pqrs/{pqrs_id}"
+    url = f"{_app_base()}/ventanilla/pqrs/{pqrs_id}"
     return card_update(
         section_header("Este correo ya fue radicado", f"Radicado: <b>{radicado}</b>"),
         section_widgets("PQRS existente", [button_open_link("Ver PQRS en SoftOne", url)]),

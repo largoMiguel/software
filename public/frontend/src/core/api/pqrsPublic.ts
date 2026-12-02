@@ -16,7 +16,9 @@ export interface EntityPublicInfo {
   email: string | null;
   description: string | null;
   horario_atencion: string | null;
-  enable_pqrs: boolean;
+  enable_ventanilla_unica?: boolean;
+  /** Alias de compatibilidad (mismo valor). */
+  enable_pqrs?: boolean;
   enable_ai_reports: boolean;
 }
 

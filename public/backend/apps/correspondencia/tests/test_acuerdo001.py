@@ -56,10 +56,10 @@ class BaseCase(TestCase):
     def setUp(self):
         self.entity = Entity.objects.create(
             name="Entidad", code="E1", slug="entidad-1",
-            enable_correspondencia=True, enable_gestion_documental=True, enable_pqrs=True,
+            enable_ventanilla_unica=True, enable_gestion_documental=True,
         )
         self.otra = Entity.objects.create(
-            name="Otra", code="E2", slug="otra", enable_correspondencia=True,
+            name="Otra", code="E2", slug="otra", enable_ventanilla_unica=True,
         )
         self.sec = Secretaria.objects.create(entity=self.entity, nombre="Hacienda")
         self.sec2 = Secretaria.objects.create(entity=self.entity, nombre="Planeación")

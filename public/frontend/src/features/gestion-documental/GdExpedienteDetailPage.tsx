@@ -247,15 +247,10 @@ export default function GdExpedienteDetailPage() {
           <ul className="space-y-1 text-sm">
             {exp.comunicaciones.map((c) => (
               <li key={c.id}>
-                <Link to={`/correspondencia/${c.id}`} className="font-mono text-[#0e7490] hover:underline">
+                <Link to={`/ventanilla/${c.id}`} className="font-mono text-[#0e7490] hover:underline">
                   {c.numero_radicado}
                 </Link>{" "}
                 — {c.asunto} <GdBadge>{c.estado}</GdBadge>
-                {c.pqrs_id && (
-                  <Link to={`/pqrs/${c.pqrs_id}`} className="ml-2 text-xs text-[#0e7490] hover:underline">
-                    ver PQRS
-                  </Link>
-                )}
               </li>
             ))}
           </ul>
